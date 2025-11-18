@@ -1,0 +1,31 @@
+# Core dependencies for SeamlessM4T v2 fine-tuning with FSDP
+torch>=2.0.0
+torchvision>=0.15.0
+# torchcodec>=0.8.1  # Not needed - using soundfile instead
+transformers>=4.35.0
+accelerate>=0.24.0
+
+# HuggingFace ecosystem
+huggingface_hub>=0.19.0
+
+# Optional but recommended
+wandb>=0.15.0
+sentencepiece>=0.1.99
+protobuf>=3.20.0
+
+# For data processing (audio files + CSV)
+# torchaudio>=2.0.0  # Not needed - using soundfile + librosa instead
+librosa>=0.10.0
+soundfile>=0.12.0
+pandas>=1.5.0
+
+# Configuration file support
+pyyaml>=6.0
+
+# Utilities
+numpy>=1.24.0
+tqdm>=4.65.0
+nltk>=3.8.1  # For BLEU score evaluation
+
+# For distributed training
+ninja  # For faster compilation

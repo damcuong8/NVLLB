@@ -1,0 +1,73 @@
+# Environment & package managers
+.env
+.env.*
+key.env
+.venv/
+venv/
+env/
+pip-wheel-metadata/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyd
+*.pyo
+*.pyw*
+*.so
+*.egg-info/
+
+# Build / distribution
+build/
+dist/
+*.egg
+
+# IDE & tooling
+.idea/
+.vscode/
+*.code-workspace
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+.DS_Store
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Logs & debugging
+logs/
+*.log
+*.tmp
+*.swp
+*.swo
+*.bak
+
+# Training outputs & experiments
+output/
+runs/
+wandb/
+mlruns/
+tensorboard/
+checkpoints/
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.safetensors
+oom_snapshot_step_*.pickle
+
+# Local datasets & samples
+Bahnar_audio_nomalized/
+Test_S2T_Bahnar/
+data/
+datasets/
+
+# Hugging Face cache / large files
+hf_models/
+
+
+# Shell artifacts
+*.shh
+*.pid
+nohup.out

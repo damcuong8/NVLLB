@@ -1,0 +1,226 @@
+"""
+Configuration classes for SeamlessM4T v2 training
+Extracted from train_kaggle.py for better modularity
+"""
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from torch.distributed.fsdp import (
+    ShardingStrategy,
+    MixedPrecision,
+    BackwardPrefetch,
+    CPUOffload,
+)
+from functools import partial
+import torch
+import torch.nn as nn
+
+
+@dataclass
+class TrainingConfig:
+    """Configuration for training hyperparameters with curriculum learning"""
+    
+    # Model configuration
+    model_name_or_path: str = "hf_models/models--cuong06--X-Text-seamless-m4t-v2-large"  # Local path to model
+    hf_repo_id: str = "facebook/seamless-m4t-v2-large"  # HuggingFace repo ID for download
+    is_pretrained: bool = True  # True if loading pretrained weights, False if from scratch
+    hf_cache_dir: Optional[str] = None  # Cache directory for HuggingFace models (auto-detect Kaggle if None)
+    force_download: bool = False  # Force re-download even if local model exists
+    
+    # Training hyperparameters
+    num_epochs: int = 3
+    per_device_train_batch_size: int = 2
+    gradient_accumulation_steps: int = 2
+    max_grad_norm: float = 1.0
+    weight_decay: float = 0.0
+    
+    # Data configuration
+    max_audio_length: int = 33  # seconds
+    max_text_length: int = None  # tokens
+    excel_path: str = "Bahnar_audio_nomalized/final_audio_labels_merged.csv"
+    audio_col: str = "source"
+    vi_col: str = "Tiếng Việt"
+    en_col: str = "Tiếng Anh"
+
+    # Curriculum Learning - Stage Configuration
+    enable_curriculum: bool = True  # Enable 3-stage training
+    
+    # Stage A: Encoder-only (decoder frozen) - CRITICAL for low-resource speech
+    stage_a_steps: Optional[int] = None  # Auto: max(5000, 0.05 * total_steps); recommend 0.4-0.6 for low-resource
+    encoder_lr: float = 6e-5  # HIGH LR: Encoder needs to learn new language from scratch
+    
+    # Stage A auto-calculation constants
+    min_stage_a_steps: int = None
+    stage_a_ratio: float = 0.5  # 50% of total steps
+    
+    # Stage B: Unfreeze top-k decoder layers (progressive, 6 rounds)
+    stage_b_steps: Optional[int] = None  # If None, compute from ratio below
+    min_stage_b_steps: int = None
+    stage_b_ratio: float = 0.3  # 30% of total steps
+    num_stage_b_rounds: int = 6  # Number of rounds to progressively unfreeze
+    unfreeze_top_k: int = 6  # Number of top decoder layers to unfreeze progressively
+    decoder_lr: float = 1e-5  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
+
+    
+    # Stage C: Full decoder unfrozen - Fine-tuning phase
+    use_layer_wise_lr_decay: bool = True  # ENABLE: Protect deeper layers with even lower LR
+    layer_wise_lr_decay_rate: float = 0.9  # Each lower layer *= this rate (layer 0 gets lowest LR)
+    
+    # Knowledge Distillation Weights (dynamic across stages)
+    kd_alpha_stage_a: float = 1.5 # KD weight in stage A
+    kd_alpha_stage_b: float = 1   # KD weight in stage B
+    kd_alpha_stage_c_start: float = 0.8  # KD weight at start of stage C
+    kd_alpha_stage_c_end: float = 0.5  # KD weight at end of stage C
+    weight_ce: float = 1.0  # CE loss weight (constant)
+    
+    # FSDP configuration
+    use_fsdp: bool = True
+    sharding_strategy: str = "FULL_SHARD"  # FULL_SHARD, SHARD_GRAD_OP, NO_SHARD
+    cpu_offload: bool = True  # Disabled to avoid CPU/CUDA mismatch during evaluation
+    use_mixed_precision: bool = False
+    mixed_precision_dtype: str = "fp16"  # fp16 or bf16
+    
+    # AMP configuration
+    use_amp: bool = True  # Automatic Mixed Precision
+    
+    # Torch.compile (PyTorch 2.x)
+    use_torch_compile: bool = False
+    torch_compile_backend: str = "inductor"  # typical: inductor
+    torch_compile_mode: str = "default"      # default | reduce-overhead | max-autotune
+    torch_compile_fullgraph: bool = False
+    
+    # Checkpointing
+    output_dir: str = "./output"  # Directory for logs and outputs
+    checkpoint_dir: Optional[str] = None  # Directory for local checkpoints (if None, uses output_dir/checkpoints)
+    save_steps: int = 3668
+    save_total_limit: int = 3
+    resume_from_checkpoint: Optional[str] = None
+    save_full_model: bool = True  # If True, save entire model including frozen text_encoder (~12GB). If False, only trainable parts (~10GB)
+    save_optimizer_state: bool = False  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
+    
+    # Logging
+    logging_steps: int = 10
+    use_wandb: bool = True
+    wandb_project: str = "seamlessm4t-v2-finetuning-S2T"
+    wandb_run_name: Optional[str] = None
+    wandb_save_checkpoints: bool = False  # Upload checkpoints to wandb as artifacts
+    
+    # Hugging Face Hub configuration
+    use_hf_hub: bool = False  # Upload checkpoints to HF Hub (saves disk space)
+    hf_hub_repo_id: Optional[str] = "cuong06/seamlessm4t-v2-bahnar-finetuned" # e.g., "username/model-name"
+    hf_hub_token: Optional[str] = None  # HF token (if None, uses HF_TOKEN env var)
+    hf_hub_private: bool = False  # Make repo private
+    
+    # Evaluation settings
+    eval_steps: int = 0  # Evaluate every N steps
+    eval_at_start: bool = False  # Evaluate before training starts
+    eval_after_stage: bool = False  # Evaluate after each curriculum stage
+    eval_dataset_path: str = "Test_S2T_Bahnar/test_eng/audiotest.csv"
+    eval_audio_col: str = "audio"  # Column for audio files (use "Audio_path" instead of "source")
+    eval_batch_size: int = 1  # Batch size for evaluation (typically 1 for beam search)
+    eval_beam_size: int = 1  # Beam size for beam search during evaluation
+    eval_max_samples_periodic: int = 100  # Max samples for periodic evaluation (fast)
+    eval_max_samples_final: Optional[int] = None  # Max samples for final evaluation (all)
+    
+    # Optimization
+    gradient_checkpointing: bool = True  # ✅ BẬT để giảm 50-70% peak memory
+    
+    # Scheduler configuration (GLOBAL - applies to entire training across all stages)
+    min_warmup_steps: int = 500  # Minimum warmup steps (fallback if warmup_ratio * total_steps < this)
+    warmup_ratio: float = 0.05  # Warmup ratio relative to TOTAL training steps (all stages)
+    min_lr_ratio: float = 0.1  # Minimum LR ratio for cosine scheduler (LR decays to base_lr * min_lr_ratio)
+    
+    # Random seed
+    seed: int = 42
+    
+    # Distributed
+    local_rank: int = -1
+    world_size: int = 2
+    
+    
+    @property
+    def weight_kd(self):
+        """Backward compatibility - returns stage A alpha by default"""
+        return self.kd_alpha_stage_a
+    
+    def calculate_stage_steps(self, total_training_steps: int) -> tuple[int, int, int]:
+        """
+        Calculate steps for each stage based on total training steps
+        
+        Args:
+            total_training_steps: Total number of training steps
+            
+        Returns:
+            Tuple of (stage_a_steps, stage_b_steps, stage_c_steps)
+        """
+        # Stage A: auto-calculate if not set
+        if self.stage_a_steps is None:
+            min_a = self.min_stage_a_steps if self.min_stage_a_steps is not None else 0
+            stage_a_steps = max(min_a, int(self.stage_a_ratio * total_training_steps))
+        else:
+            stage_a_steps = self.stage_a_steps
+        
+        # Stage B: auto-calculate if not set
+        if self.stage_b_steps is None:
+            min_b = self.min_stage_b_steps if self.min_stage_b_steps is not None else 0
+            stage_b_steps = max(min_b, int(self.stage_b_ratio * total_training_steps))
+        else:
+            stage_b_steps = self.stage_b_steps
+        
+        # Stage C: remainder
+        stage_c_steps = max(0, total_training_steps - stage_a_steps - stage_b_steps)
+        
+        return stage_a_steps, stage_b_steps, stage_c_steps
+
+
+@dataclass
+class FSDPConfig:
+    """FSDP-specific configuration"""
+    
+    # Sharding strategies
+    SHARDING_STRATEGIES = {
+        "FULL_SHARD": ShardingStrategy.FULL_SHARD,
+        "SHARD_GRAD_OP": ShardingStrategy.SHARD_GRAD_OP,
+        "NO_SHARD": ShardingStrategy.NO_SHARD,
+        "HYBRID_SHARD": ShardingStrategy.HYBRID_SHARD,
+    }
+    
+    @staticmethod
+    def get_mixed_precision_policy(dtype: str = "fp16"):
+        """Get mixed precision policy for FSDP"""
+        if dtype == "bf16":
+            return MixedPrecision(
+                param_dtype=torch.bfloat16,
+                reduce_dtype=torch.bfloat16,
+                buffer_dtype=torch.bfloat16,
+            )
+        elif dtype == "fp16":
+            return MixedPrecision(
+                param_dtype=torch.float16,
+                reduce_dtype=torch.float16,
+                buffer_dtype=torch.float16,
+            )
+        else:
+            return None
+    
+    @staticmethod
+    def get_auto_wrap_policy(model_config):
+        """Get auto wrap policy for transformer layers"""
+        from speech2text_model import (
+            SeamlessM4Tv2ConformerEncoderLayer,
+            SeamlessM4Tv2EncoderLayer,
+            SeamlessM4Tv2DecoderLayer,
+        )
+        
+        from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
+        
+        return partial(
+            transformer_auto_wrap_policy,
+            transformer_layer_cls={
+                SeamlessM4Tv2ConformerEncoderLayer,
+                SeamlessM4Tv2EncoderLayer,
+                SeamlessM4Tv2DecoderLayer,
+            },
+        )
+
