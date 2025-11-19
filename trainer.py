@@ -533,7 +533,7 @@ class CurriculumTrainer:
             
             # Gradient clipping (if requested)
             if self.config.max_grad_norm > 0:
-                FSDP.clip_grad_norm_(self.model.parameters(), self.config.max_grad_norm)
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.max_grad_norm)
             
             # Optimizer step (use scaler when AMP)
             if self.use_amp and self.scaler is not None:
