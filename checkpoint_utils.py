@@ -437,8 +437,7 @@ def save_checkpoint(
         keep_submodule_prefixes=True,
         strict=True,
         broadcast_from_rank0=True,
-        flatten_optimizer_state_dict=False,
-        dsd_fqn_modifiers='_fqn_modifiers',
+        flatten_optimizer_state_dict=False
     )
 
     # Build the Stateful wrapper
@@ -482,8 +481,7 @@ def save_checkpoint(
             keep_submodule_prefixes=True,
             strict=True,
             broadcast_from_rank0=True,  # ensure rank0 gets full dict
-            flatten_optimizer_state_dict=False,
-            dsd_fqn_modifiers='_fqn_modifiers',
+            flatten_optimizer_state_dict=False
         )
         # get_state_dict will be collective; all ranks must call it
         dcp_res_for_upload = get_state_dict(model, [optimizer] if getattr(config, "save_optimizer_state", True) else [], options=upload_options)
@@ -578,8 +576,7 @@ def resume_training_state(
         keep_submodule_prefixes=True,
         strict=True,
         broadcast_from_rank0=True,
-        flatten_optimizer_state_dict=False,
-        dsd_fqn_modifiers='_fqn_modifiers',
+        flatten_optimizer_state_dict=False
     )
     
     app_state = AppState(
