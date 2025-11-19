@@ -124,7 +124,7 @@ class CurriculumTrainer:
         
         # Setup AMP
         self.use_amp = getattr(config, "use_amp", True) and torch.cuda.is_available()
-        self.scaler = ShardedGradScaler('cuda', initial_scale=2**15) if self.use_amp and self.config.use_fsdp  else None
+        self.scaler = ShardedGradScaler('cuda') if self.use_amp and self.config.use_fsdp  else None
         
         # Track scaler scale for overflow detection
         self._last_scaler_scale = None
