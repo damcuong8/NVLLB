@@ -14,8 +14,8 @@ import soundfile as sf
 import pandas as pd
 from torch.utils.data import Dataset
 from transformers import AutoProcessor
-
 from transformers import SeamlessM4TFeatureExtractor
+
 
 try:
     import librosa
@@ -33,8 +33,8 @@ class ViBaSpeechToTextDataset(Dataset):
     Args:
         excel_path: Path to Excel file containing data
         audio_col: Column name containing audio file paths or URLs (default: "source")
-        vi_col: Column name containing Vietnamese text (default: "Tiếng Việt")
-        en_col: Column name containing English text (default: "Tiếng Anh")
+        vie_col: Column name containing Vietnamese text (default: "Tiếng Việt")
+        eng_col: Column name containing English text (default: "Tiếng Anh")
         target_sr: Target sample rate for audio (default: 16000)
         mono: Convert audio to mono if True (default: True)
         augment_fn: Optional audio augmentation function
@@ -45,8 +45,8 @@ class ViBaSpeechToTextDataset(Dataset):
         self,
         excel_path: str,
         audio_col: str = "source",
-        vi_col: str = "Tiếng Việt",
-        en_col: str = "Tiếng Anh",
+        vie_col: str = "Tiếng Việt",
+        eng_col: str = "Tiếng Anh",
         target_sr: int = 16000,
         mono: bool = True,
         processor: AutoProcessor = None,
@@ -67,8 +67,8 @@ class ViBaSpeechToTextDataset(Dataset):
         
         self.processor = processor if processor is not None else AutoProcessor.from_pretrained("facebook/seamless-m4t-v2-large")
         self.audio_col = audio_col
-        self.vi_col = vi_col
-        self.en_col = en_col
+        self.vie_col = vie_col
+        self.eng_col = eng_col
         self.target_sr = target_sr
         self.mono = mono
         self.augment_fn = augment_fn
@@ -146,14 +146,29 @@ class ViBaSpeechToTextDataset(Dataset):
         waveform = waveform.float()
 
         # Convert to mono if needed
-        if self.mono and waveform.shape[0] > 1:
-            waveform = torch.mean(waveform, dim=0, keepdim=True)
-            waveform = waveform.squeeze(0)
+        # waveform shape: (channels, samples) or (1, samples) for mono
+        if self.mono:
+            original_channels = waveform.shape[0]
+            if waveform.shape[0] > 1:
+                # Multiple channels: average to mono
+                logger.debug(f"Converting {original_channels} channels to mono")
+                waveform = torch.mean(waveform, dim=0, keepdim=True)
+            # Ensure 1D: squeeze channel dimension if present
+            if waveform.ndim > 1:
+                waveform = waveform.squeeze(0)
 
         # Resample if needed
         if sr != self.target_sr:
+            original_sr = sr
+            original_length = waveform.shape[-1]
+            logger.debug(f"Resampling audio: {original_sr}Hz -> {self.target_sr}Hz (length: {original_length} -> ~{int(original_length * self.target_sr / original_sr)})")
+            
+            # Ensure waveform is 1D for resampling
+            if waveform.ndim > 1:
+                waveform = waveform.squeeze(0)
+            
             if LIBROSA_AVAILABLE:
-                # Use librosa for resampling
+                # Use librosa for resampling (expects 1D numpy array)
                 waveform_np = waveform.numpy()
                 waveform_resampled = librosa.resample(
                     waveform_np, 
@@ -162,17 +177,20 @@ class ViBaSpeechToTextDataset(Dataset):
                     res_type='kaiser_best'
                 )
                 waveform = torch.from_numpy(waveform_resampled)
+                logger.debug(f"Resampled using librosa: {len(waveform_np)} -> {len(waveform_resampled)} samples")
             else:
                 # Fallback to simple linear interpolation
                 logger.warning("librosa not available, using simple resampling")
                 ratio = self.target_sr / sr
                 new_length = int(waveform.shape[-1] * ratio)
+                # interpolate expects (batch, channels, length)
                 waveform = torch.nn.functional.interpolate(
                     waveform.unsqueeze(0).unsqueeze(0),
                     size=new_length,
                     mode='linear',
                     align_corners=False
                 ).squeeze(0).squeeze(0)
+                logger.debug(f"Resampled using torch interpolate: {original_length} -> {new_length} samples")
             sr = self.target_sr
 
         # Apply augmentation if provided
@@ -217,25 +235,25 @@ class ViBaSpeechToTextDataset(Dataset):
         audio_source = os.path.join(self.prefix_audio_name, audio_source)
         
         # Get text data
-        vi_text = str(row[self.vi_col]) if not pd.isna(row[self.vi_col]) else ""
-        en_text = str(row[self.en_col]) if (self.en_col in self.df.columns and not pd.isna(row[self.en_col])) else None
+        vie_text = str(row[self.vie_col]) if not pd.isna(row[self.vie_col]) else ""
+        eng_text = str(row[self.eng_col]) if (self.eng_col in self.df.columns and not pd.isna(row[self.eng_col])) else None
 
         # Load and process audio
         waveform, sr, duration_seconds = self._load_audio(audio_source)
         waveform = self._process_audio(waveform, sr)
 
         # Tokenize texts
-        vi_tokens, vi_attention_mask = self._tokenize_text(vi_text, "vie")
-        en_tokens, en_attention_mask = self._tokenize_text(en_text, "eng")
+        vie_tokens, vie_attention_mask = self._tokenize_text(vie_text, "vie")
+        eng_tokens, eng_attention_mask = self._tokenize_text(eng_text, "eng")
 
         result = {
             "waveform": waveform,
-            "raw_vi": vi_text,
-            "raw_en": en_text,
-            "vi_input_ids": vi_tokens,
-            "vi_attention_mask": vi_attention_mask,
-            "en_input_ids": en_tokens,
-            "en_attention_mask": en_attention_mask,
+            "raw_vie": vie_text,
+            "raw_eng": eng_text,
+            "vie_input_ids": vie_tokens,
+            "vie_attention_mask": vie_attention_mask,
+            "eng_input_ids": eng_tokens,
+            "eng_attention_mask": eng_attention_mask,
             "source": audio_source,
             "audio_duration_seconds": duration_seconds,  # Add audio duration for logging
         }
@@ -287,7 +305,8 @@ class DataCollatorSpeechToText:
         return self.processor.tokenizer.pad(
             {"input_ids": token_ids_list},
             padding=self.padding,
-            return_tensors="pt"
+            return_tensors="pt",
+            pad_to_multiple_of=self.pad_to_multiple_of,
         )
     
     def _prepare_labels(self, token_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
@@ -336,6 +355,9 @@ class DataCollatorSpeechToText:
             labels_batch = self._pad_tokens(target_ids)
             labels = self._prepare_labels(labels_batch["input_ids"], labels_batch["attention_mask"])
             batch["labels"] = labels
+            # Keep raw target token IDs and masks for debugging/analysis
+            batch["labels_input_ids"] = labels_batch["input_ids"]
+            batch["labels_attention_mask"] = labels_batch["attention_mask"]
         
         # Process pivot language tokens (for context/conditioning)
         pivot_ids = self._get_language_tokens(features, self.pivot_language)
@@ -346,8 +368,8 @@ class DataCollatorSpeechToText:
             batch["text_pivot_attention_mask"] = pivot_batch["attention_mask"]
         
         # Add raw text for evaluation (reference text)
-        batch["raw_vi"] = [f.get("raw_vi", "") for f in features]
-        batch["raw_en"] = [f.get("raw_en", "") for f in features]
+        batch["raw_vie"] = [f.get("raw_vie", "") for f in features]
+        batch["raw_eng"] = [f.get("raw_eng", "") for f in features]
         
         # Add audio durations for logging/debugging
         if "audio_duration_seconds" in features[0]:

@@ -103,9 +103,6 @@ class Evaluator:
         print("[DEBUG] About to check embedding/lm_head weights...")
         self._check_embedding_lm_head_tied()
         print("[DEBUG] Finished checking embedding/lm_head weights")
-
-        # Track how many times generation debugging has been executed
-        self._debug_generation_count = 0
         
         if not NLTK_AVAILABLE:
             print("Warning: NLTK not available, BLEU scores will not be computed")
@@ -185,8 +182,8 @@ class Evaluator:
         self,
         eval_dataset_path: str,
         audio_col: str = "source",
-        vi_col: str = "Tiếng Việt",
-        en_col: str = "Tiếng Anh",
+        vie_col: str = "Tiếng Việt",
+        eng_col: str = "Tiếng Anh",
         batch_size: int = 1,
         beam_size: int = 5,
         max_samples: Optional[int] = None,
@@ -223,8 +220,8 @@ class Evaluator:
         eval_dataset = ViBaSpeechToTextDataset(
             excel_path=eval_dataset_path,
             audio_col=audio_col,
-            vi_col=vi_col,
-            en_col=en_col,
+            vie_col=vie_col,
+            eng_col=eng_col,
             target_sr=16000,
             mono=True,
             augment_fn=None,
@@ -245,8 +242,8 @@ class Evaluator:
             processor=self.processor,
             padding=True,
             pad_to_multiple_of=8,
-            target_language="vi",
-            pivot_language="en"
+            target_language="vie",
+            pivot_language="eng"
         )
 
         label_ignore_index = getattr(data_collator, "ignore_index", -100)
@@ -277,9 +274,9 @@ class Evaluator:
                     audio_attention_mask = audio_attention_mask.cuda()
                 
                 # Get reference texts (handle batch_size > 1)
-                raw_vi_batch = batch["raw_vi"]
-                if not isinstance(raw_vi_batch, list):
-                    raw_vi_batch = [raw_vi_batch]
+                raw_vie_batch = batch["raw_vie"]
+                if not isinstance(raw_vie_batch, list):
+                    raw_vie_batch = [raw_vie_batch]
                 
                 labels_batch = batch.get("labels")
                 if labels_batch is not None:
@@ -293,7 +290,7 @@ class Evaluator:
                     print(f"[EVAL] Processing sample {i}/{batch_size_actual}")
 
                     # Get reference text for this sample
-                    ref_text = raw_vi_batch[i] if i < len(raw_vi_batch) else ""
+                    ref_text = raw_vie_batch[i] if i < len(raw_vie_batch) else ""
                     references.append(ref_text)
                     print(f"[EVAL] Reference text length: {len(ref_text)}")
 
@@ -308,21 +305,25 @@ class Evaluator:
                     print(f"  Reference token_ids: {ref_token_ids}")
                     print(f"  Reference text: {ref_text}")
 
-                    # Generate with custom beam search for this sample
+                    # Generate using model.generate() with beam search
                     try:
                         # Extract single sample from batch
                         audio_feat_single = audio_features[i:i+1]
                         audio_mask_single = audio_attention_mask[i:i+1] if audio_attention_mask is not None else None
                         
-                        print(f"[EVAL] About to call custom beam search")
+                        print(f"[EVAL] About to call model.generate()")
                         print(f"[EVAL] audio_feat_single.shape = {audio_feat_single.shape}")
                         
-                        # Use custom beam search implementation
-                        generated_ids = self._generate_with_beam_search(
-                            audio_features=audio_feat_single,
-                            audio_attention_mask=audio_mask_single,
-                            beam_size=beam_size,
-                            max_length=512,
+                        # Use model.generate() with beam search
+                        # Parameters can be passed directly via kwargs (will override generation_config)
+                        # Reference: test_transformers_inference_dataloader.py and speech2text_model_v2.py
+                        generated_ids = self.model.generate(
+                            input_features=audio_feat_single,
+                            attention_mask=audio_mask_single,
+                            tgt_lang="vie",  # Target language: Vietnamese (required for SeamlessM4Tv2)
+                            num_beams=beam_size,  # Beam size for beam search
+                            max_length=512,  # Maximum generation length
+                            generation_config=self.generation_config,  # Base generation config
                         )
                         
                         print(f"[EVAL] Generation succeeded, generated_ids.shape = {generated_ids.shape}")
@@ -365,225 +366,6 @@ class Evaluator:
         
         return bleu_scores
     
-    def _generate_with_beam_search(
-        self,
-        audio_features: torch.Tensor,
-        audio_attention_mask: Optional[torch.Tensor],
-        beam_size: int = 5,
-        max_length: int = 512,
-    ) -> torch.Tensor:
-        """
-        Generate text using beam search.
-        
-        Args:
-            audio_features: Audio input features
-            audio_attention_mask: Audio attention mask
-            beam_size: Beam size
-            max_length: Maximum generation length
-            
-        Returns:
-            Generated token IDs
-        """
-        # CRITICAL: Use self.model directly (FSDP-wrapped or not)
-        # DO NOT unwrap FSDP - it breaks weight shapes
-        if not hasattr(self, "_debug_generation_count"):
-            self._debug_generation_count = 0
-
-        debug = False
-        debug_index = None
-        if self._debug_generation_count < 2:
-            debug = True
-            debug_index = self._debug_generation_count + 1
-
-        self._debug_generation_count += 1
-
-        return self._generate_beam_search_inner(
-            self.model,
-            audio_features,
-            audio_attention_mask,
-            beam_size,
-            max_length,
-            debug=debug,
-            debug_index=debug_index,
-        )
-    
-    def _generate_beam_search_inner(
-        self,
-        model,
-        audio_features: torch.Tensor,
-        audio_attention_mask: Optional[torch.Tensor],
-        beam_size: int,
-        max_length: int,
-        debug: bool = False,
-        debug_index: Optional[int] = None,
-    ) -> torch.Tensor:
-        """Inner beam search implementation"""
-        
-        try:
-            encoder_outputs = model.speech_encoder(
-                input_features=audio_features,
-                attention_mask=audio_attention_mask,
-                output_attentions=False,
-                output_hidden_states=False,
-            )
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            raise
-        
-        # Get encoder hidden states
-        encoder_hidden_states = encoder_outputs[0]  # May be (seq_len, hidden_size) or (batch, seq_len, hidden)
-        print(f"encoder_hidden_states.shape = {encoder_hidden_states.shape}")
-        # Ensure 3D: (batch_size, seq_len, hidden_size)
-        if encoder_hidden_states.dim() == 2:
-            encoder_hidden_states = encoder_hidden_states.unsqueeze(0)
-        
-        print(f"encoder_hidden_states.shape = {encoder_hidden_states.shape}")
-        
-        # Initialize beam search
-        batch_size = audio_features.shape[0]
-        device = audio_features.device
-        
-        # Expand encoder outputs for beam search (only need to do this once)
-        # Shape: (batch_size, seq_len, hidden_size) -> (batch_size * beam_size, seq_len, hidden_size)
-        expanded_encoder_hidden_states = encoder_hidden_states.repeat_interleave(beam_size, dim=0)
-        print(f"expanded_encoder_hidden_states.shape = {expanded_encoder_hidden_states.shape}")
-        
-        # Start with decoder_start_token_id and lang_token_id
-        decoder_start_token_id = int(3)  # </s> token - ensure int
-        lang_token_id = int(256094)  # vie_Latn language token - ensure intprint(f"encoder_hidden_states.shape = {encoder_hidden_states.shape}")
-        # EOS token for stopping
-        eos_token_id = int(3)  # </s> EOS token - ensure int
-        
-        for step in range(max_length):
-            if done.all():
-                break
-            
-            try:
-                # Prepare inputs for current step
-                # Reshape for beam search: (batch_size * beam_size, seq_len)
-                current_sequences = generated.view(batch_size * beam_size, -1)
-                
-                # Check shapes
-                if step == 0:
-                    print(f"Step {step}: current_sequences.shape = {current_sequences.shape}")
-                
-                # Get decoder outputs
-                decoder_outputs = model.text_decoder(
-                    input_ids=current_sequences,
-                    encoder_hidden_states=expanded_encoder_hidden_states,
-                    encoder_attention_mask=None,
-                    use_cache=False,
-                )
-                
-            except Exception as e:
-                print(f"Error: Beam search failed at step {step}: {e}")
-                print(f"Error: current_sequences.shape = {current_sequences.shape}")
-                print(f"Error: generated.shape = {generated.shape}")
-                raise
-            
-            # Get hidden states from decoder outputs
-            # decoder_outputs could be a tuple or have different structure
-            if isinstance(decoder_outputs, tuple):
-                hidden_states = decoder_outputs[0]
-            else:
-                hidden_states = decoder_outputs
-            
-            # Apply lm_head to get logits: (batch_size * beam_size, vocab_size)
-            logits = model.lm_head(hidden_states)
-            
-            # Check logits shape
-            if step == 0:
-                print(f"decoder logits.shape = {logits.shape}, dim = {logits.dim()}")
-            
-            # Handle different output shapes
-            if logits.dim() == 3:
-                # Shape: (batch*beam, seq_len, vocab_size) - take last token
-                next_token_logits = logits[:, -1, :]
-            elif logits.dim() == 2:
-                # Shape: (batch*beam, vocab_size) - already correct
-                next_token_logits = logits
-            elif logits.dim() == 1:
-                # Shape: (vocab_size,) - single sample, need to add batch dim
-                next_token_logits = logits.unsqueeze(0)
-            else:
-                raise ValueError(f"Unexpected logits dimension: {logits.dim()}, shape: {logits.shape}")
-            
-            # Final check: ensure 2D (batch*beam, vocab_size)
-            if next_token_logits.dim() != 2:
-                print(f"Error: next_token_logits has unexpected shape: {next_token_logits.shape}")
-                raise ValueError(f"Expected 2D tensor, got {next_token_logits.dim()}D")
-            
-            next_token_log_probs = torch.log_softmax(next_token_logits, dim=-1)
-            
-            # Reshape to (batch_size, beam_size, vocab_size)
-            next_token_log_probs = next_token_log_probs.view(batch_size, beam_size, -1)
-
-            if debug and batch_size > 0 and beam_size > 0 and step < 2:
-                beam_to_log = 0
-                batch_to_log = 0
-                log_probs_to_log = next_token_log_probs[batch_to_log, beam_to_log]
-                top_k = min(100, log_probs_to_log.shape[-1])
-                if top_k > 0:
-                    top_values, top_indices = torch.topk(log_probs_to_log, k=top_k)
-                    top_values = top_values.detach().cpu()
-                    top_indices = top_indices.detach().cpu()
-                    top_probs = torch.exp(top_values)
-                    print(
-                        f"[EVAL] DEBUG Generation {debug_index} Step {step}: Top {top_k} tokens (batch {batch_to_log}, beam {beam_to_log})"
-                    )
-                    for token_id, prob in zip(top_indices.tolist(), top_probs.tolist()):
-                        print(f"    token_id={token_id}, prob={prob:.6f}")
-            
-            # Calculate scores: current_beam_score + next_token_score
-            # (batch_size, beam_size, vocab_size)
-            scores = beam_scores.unsqueeze(-1) + next_token_log_probs
-            
-            # Flatten to (batch_size, beam_size * vocab_size)
-            scores = scores.view(batch_size, -1)
-            
-            # Get top beam_size scores and indices
-            top_scores, top_indices = torch.topk(scores, beam_size, dim=-1)
-            
-            # Convert flat indices to (beam_idx, token_idx)
-            # Ensure top_indices is long for use as index
-            top_indices = top_indices.long()
-            vocab_size = next_token_log_probs.shape[-1]
-            beam_indices = (top_indices // vocab_size).long()  # Ensure long dtype
-            token_indices = (top_indices % vocab_size).long()  # Ensure long dtype
-            
-            # Update sequences
-            new_generated = []
-            for b in range(batch_size):
-                batch_generated = []
-                for k in range(beam_size):
-                    beam_idx = beam_indices[b, k].item()  # Convert to python int
-                    token_idx = token_indices[b, k]  # Keep as tensor, already long
-                    
-                    # Get previous sequence
-                    prev_seq = generated[b, beam_idx]  # Shape: (seq_len,)
-                    
-                    # Ensure token_idx is a 0-D or 1-D tensor with 1 element and long dtype
-                    if token_idx.dim() == 0:
-                        token_tensor = token_idx.unsqueeze(0).long()  # Make it (1,) and ensure long
-                    else:
-                        token_tensor = token_idx.view(-1).long()  # Flatten to 1-D and ensure long
-                    
-                    new_seq = torch.cat([prev_seq, token_tensor])
-                    batch_generated.append(new_seq)
-                
-                new_generated.append(torch.stack(batch_generated))
-            
-            generated = torch.stack(new_generated)
-            beam_scores = top_scores
-            
-            # Check for EOS tokens
-            last_tokens = generated[:, :, -1].long()  # Ensure long dtype for comparison
-            eos_token_id_long = torch.tensor(eos_token_id, dtype=torch.long, device=device)
-            done = done | (last_tokens == eos_token_id_long)
-        
-        # Return best beam (first beam)
-        return generated[:, 0, :]
     
     def _calculate_bleu_scores(
         self,

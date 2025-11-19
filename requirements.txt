@@ -1,6 +1,8 @@
 # Core dependencies for SeamlessM4T v2 fine-tuning with FSDP
 torch>=2.0.0
 torchvision>=0.15.0
+# Stateful dataloader support (checkpointable data pipeline)
+torchdata>=0.7.0
 # torchcodec>=0.8.1  # Not needed - using soundfile instead
 transformers>=4.35.0
 accelerate>=0.24.0

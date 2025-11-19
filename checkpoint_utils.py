@@ -11,13 +11,15 @@ import threading
 from typing import Optional
 from pathlib import Path
 import time
+from collections.abc import Mapping
+
+import torch.distributed as dist
+import torch.distributed.checkpoint as dcp
+from torch.distributed.checkpoint.state_dict import get_state_dict, StateDictOptions, set_state_dict
+from torch.distributed.checkpoint.stateful import Stateful
+from torchdata.stateful_dataloader import StatefulDataLoader
 
 import torch
-from torch.distributed.fsdp import (
-    FullyShardedDataParallel as FSDP,
-    FullStateDictConfig,
-    StateDictType,
-)
 
 from configs import TrainingConfig
 
@@ -224,6 +226,152 @@ def _upload_checkpoint_to_wandb(
         raise
 
 
+def _capture_dataloader_state(dataloader: Optional[StatefulDataLoader]) -> Optional[Mapping]:
+    """
+    Best-effort serialization of a stateful dataloader.
+    """
+    if dataloader is None:
+        return None
+    if not hasattr(dataloader, "state_dict"):
+        return None
+    try:
+        state = dataloader.state_dict()
+        if state is None:
+            return None
+        if not isinstance(state, Mapping):
+            # Some implementations may return custom objects; allow them as-is
+            return state
+        return state
+    except Exception as exc:
+        logger.warning(f"Failed to capture dataloader state_dict: {exc}")
+        return None
+
+
+def _log_rank_value_discrepancy(name: str, value, rank: int):
+    """Gather a value across ranks and log discrepancies for debugging."""
+    if not dist.is_available() or not dist.is_initialized():
+        return
+    try:
+        world_size = dist.get_world_size()
+    except Exception:
+        return
+    gathered = [None for _ in range(world_size)]
+    try:
+        dist.all_gather_object(gathered, value)
+    except Exception as exc:
+        if rank == 0:
+            logger.debug(f"[Checkpoint Debug] Failed to gather {name}: {exc}")
+        return
+    unique_values: dict = {}
+    for idx, val in enumerate(gathered):
+        unique_values.setdefault(val, []).append(idx)
+    if len(unique_values) > 1:
+        if rank == 0:
+            logger.error(f"[Checkpoint Debug] {name} mismatch across ranks: {unique_values}")
+    else:
+        if rank == 0:
+            logger.debug(f"[Checkpoint Debug] {name} consistent across ranks: {value}")
+
+
+def _resolve_checkpoint_dir(path: str) -> str:
+    """
+    Resolve a user-provided checkpoint path to the actual directory that contains
+    the torch.distributed.checkpoint shards.
+    """
+    if not path:
+        raise FileNotFoundError("Empty checkpoint path provided")
+    
+    if os.path.isfile(path):
+        candidate = os.path.dirname(path)
+        if os.path.basename(candidate).startswith("checkpoint-"):
+            return candidate
+        raise FileNotFoundError(f"Checkpoint directory not found for file path: {path}")
+    
+    if os.path.isdir(path):
+        if os.path.basename(path).startswith("checkpoint-"):
+            return path
+        # look for checkpoint-* subdirectories
+        subdirs = []
+        for entry in os.listdir(path):
+            full_entry = os.path.join(path, entry)
+            if os.path.isdir(full_entry) and entry.startswith("checkpoint-"):
+                try:
+                    step_val = int(entry.split("-")[-1])
+                except Exception:
+                    step_val = -1
+                subdirs.append((step_val, full_entry))
+        if not subdirs:
+            raise FileNotFoundError(f"No checkpoint-* directories found under {path}")
+        subdirs.sort(key=lambda x: x[0])
+        return subdirs[-1][1]
+    
+    raise FileNotFoundError(f"Checkpoint path does not exist: {path}")
+
+
+class AppState(Stateful):
+    def __init__(
+        self,
+        model,
+        optimizer=None,
+        scheduler=None,
+        scaler=None,
+        state_dict_options: Optional[StateDictOptions] = None,
+        meta: Optional[dict] = None,
+        dataloader_state: Optional[dict] = None,
+    ):
+        self.model = model
+        self.optimizer = optimizer
+        self.scheduler = scheduler
+        self.scaler = scaler
+        self.state_dict_options = state_dict_options
+        self.meta = meta or {}
+        self.dataloader_state = dataloader_state
+
+    def state_dict(self):
+        # Return serializable state for DCP. Use get_state_dict to collect model+optimizer in DCP-friendly form.
+        # We intentionally do not force full_state_dict here (dcp.save will be used for sharded save).
+        model_state, optim_state = get_state_dict(self.model, [self.optimizer] if self.optimizer is not None else [], options=self.state_dict_options)
+        out = {"model": model_state}
+        if optim_state is not None:
+            out["optim"] = optim_state
+        # Save meta info (epoch/step/stage) here as well
+        out["meta"] = dict(self.meta)
+        # Scheduler/scaler are often non-sharded; include their states if present (not DCP-managed)
+        try:
+            if self.scheduler is not None:
+                out["scheduler"] = self.scheduler.state_dict()
+        except Exception:
+            # best-effort
+            pass
+        try:
+            if self.scaler is not None:
+                out["scaler"] = self.scaler.state_dict()
+        except Exception:
+            pass
+        if self.dataloader_state is not None:
+            out["dataloader"] = self.dataloader_state
+        return out
+
+    def load_state_dict(self, state_dict):
+        # Use set_state_dict to restore model+optimizer shards
+        set_state_dict(self.model, self.optimizer, model_state_dict=state_dict.get("model"), optim_state_dict=state_dict.get("optim"), options=self.state_dict_options)
+        # restore scheduler/scaler/meta if present
+        if "scheduler" in state_dict and self.scheduler is not None:
+            try:
+                self.scheduler.load_state_dict(state_dict["scheduler"])
+            except Exception:
+                logger.warning("Failed to load scheduler state dict during restore")
+        if "scaler" in state_dict and self.scaler is not None:
+            try:
+                self.scaler.load_state_dict(state_dict["scaler"])
+            except Exception:
+                logger.warning("Failed to load scaler state dict during restore")
+        if "meta" in state_dict:
+            self.meta.update(state_dict["meta"])
+        if "dataloader" in state_dict:
+            self.dataloader_state = state_dict["dataloader"]
+
+
 def save_checkpoint(
     model,
     optimizer,
@@ -234,187 +382,244 @@ def save_checkpoint(
     rank: int,
     scaler: Optional[object] = None,
     stage: Optional[str] = None,
+    dataloader=None,
+    global_step: Optional[int] = None,
 ):
     """
-    Save model checkpoint and upload to HF Hub (no disk write) or wandb.
-    
-    Note: text_encoder is NOT saved in checkpoint (frozen during training, saves ~1-2GB per checkpoint).
-    When loading, text_encoder will use pretrained weights from the base model.
-    
-    Args:
-        model: The model (possibly FSDP-wrapped)
-        optimizer: Optimizer
-        scheduler: LR scheduler
-        epoch: Current epoch
-        step: Current training step
-        config: Training configuration
-        rank: Process rank (only rank 0 saves)
-        scaler: Optional GradScaler for AMP (can be GradScaler object or dict)
-        stage: Current training stage (A/B/C) for logging
+    DCP + Stateful-aware checkpoint saver.
+    - Uses dcp.save(...) to write sharded checkpoint files (collective).
+    - Optionally gathers full in-memory checkpoint on rank0 for HF Hub upload.
+    - Archives directory for wandb upload if requested.
+    - No parameter pruning.
     """
-    if rank != 0:
-        return
+    is_rank0 = (rank == 0)
 
-    # Determine checkpoint directory
-    if getattr(config, "checkpoint_dir", None) is not None:
-        base_checkpoint_dir = config.checkpoint_dir
-    else:
-        # Default: use output_dir/checkpoints
-        base_checkpoint_dir = os.path.join(config.output_dir, "checkpoints")
-    
-    # Check disk space before any operations
-    stat = shutil.disk_usage(base_checkpoint_dir if os.path.exists(base_checkpoint_dir) else config.output_dir)
-    free_gb = stat.free / (1024**3)
-    if free_gb < 2.0:
-        logger.warning(f"⚠️  Low disk space: {free_gb:.2f}GB free")
-        logger.warning(f"Attempting cloud-only checkpoint save (no local disk write)")
-
-    # Prepare common checkpoint fields
-    def _add_common_fields(checkpoint_dict):
-        # Always save epoch, step, stage
-        checkpoint_dict.update({
-            "epoch": epoch,
-            "step": step,
-        })
-        
-        # Add stage info if provided
-        if stage is not None:
-            checkpoint_dict["stage"] = stage
-        
-        # Optionally save optimizer state (needed for resuming training)
-        if getattr(config, "save_optimizer_state", True):
-            checkpoint_dict["optimizer"] = optimizer.state_dict()
-            checkpoint_dict["scheduler"] = scheduler.state_dict()
-            
-            # Add scaler state if provided (accept either GradScaler or already a dict)
-            if scaler is not None:
-                try:
-                    # If scaler is an object with state_dict()
-                    checkpoint_dict["scaler"] = scaler.state_dict()
-                except Exception:
-                    # If scaler is already a dict (or cannot call state_dict), just save it
-                    checkpoint_dict["scaler"] = scaler
-            
-            logger.info("Saving with optimizer state (can resume training)")
-        else:
-            logger.info("Saving model weights only (inference only, smaller size)")
-
-    # Prepare checkpoint in memory
-    checkpoint = None
-    if getattr(config, "use_fsdp", False) and isinstance(model, FSDP):
-        # CRITICAL: Save checkpoint in a way that doesn't corrupt model state
-        # We need to ensure model state is properly restored after saving
-        save_policy = FullStateDictConfig(offload_to_cpu=True, rank0_only=True)
-        
-        # Save checkpoint: FSDP will gather weights to rank 0, then restore sharded state
-        # The context manager ensures proper restoration of sharded state
-        with FSDP.state_dict_type(model, StateDictType.FULL_STATE_DICT, save_policy):
-            state_dict = model.state_dict()
-            
-            # Optionally remove text_encoder from checkpoint (frozen, saves ~2GB)
-            if not getattr(config, "save_full_model", False):
-                state_dict = {k: v for k, v in state_dict.items() if not k.startswith("text_encoder.")}
-                logger.info(f"Removed text_encoder from checkpoint (frozen, uses pretrained weights)")
-            else:
-                logger.info(f"Saving full model including text_encoder")
-
-            checkpoint = {"model": state_dict}
-            _add_common_fields(checkpoint)
-            logger.info(f"Prepared FSDP checkpoint in memory")
-    else:
-        state_dict = model.state_dict()
-        
-        # Optionally remove text_encoder from checkpoint (frozen, saves ~2GB)
-        if not getattr(config, "save_full_model", False):
-            state_dict = {k: v for k, v in state_dict.items() if not k.startswith("text_encoder.")}
-            logger.info(f"Removed text_encoder from checkpoint (frozen, uses pretrained weights)")
-        else:
-            logger.info(f"Saving full model including text_encoder")
-        
-        checkpoint = {"model": state_dict}
-        _add_common_fields(checkpoint)
-        logger.info(f"Prepared checkpoint in memory")
-    
-    # Try to upload to HF Hub first (no disk write)
-    # Upload in background thread to avoid blocking training
-    uploaded_to_hf = False
-    if config.use_hf_hub and HF_HUB_AVAILABLE:
-        uploaded_to_hf = _upload_checkpoint_to_hf_hub(checkpoint, step, stage, config)
-        
-        if uploaded_to_hf:
-            logger.info(f"✓ Checkpoint at step {step} uploaded to HF Hub (no local disk used)")
-            # Clean up old local checkpoints if any exist
-            if getattr(config, "save_total_limit", None) is not None:
-                _cleanup_old_checkpoints(config, base_checkpoint_dir, keep_latest_n=0)  # Remove all local checkpoints
-            return
-    
-    # Fallback: Save to disk and optionally upload to wandb
-    logger.info("Falling back to local disk save...")
-    logger.info(f"Checkpoint directory: {base_checkpoint_dir}")
-    
-    # Remove old LOCAL checkpoints BEFORE saving new one to free up space
-    if getattr(config, "save_total_limit", None) is not None:
-        _cleanup_old_checkpoints(config, base_checkpoint_dir, keep_latest_n=config.save_total_limit - 1)
-    
-    checkpoint_dir = os.path.join(base_checkpoint_dir, f"checkpoint-{step}")
-    os.makedirs(checkpoint_dir, exist_ok=True)
-    
-    checkpoint_path_tmp = None
-    checkpoint_path = None
-    
-    try:
-        checkpoint_path_tmp = os.path.join(checkpoint_dir, "pytorch_model.bin.tmp")
-        checkpoint_path = os.path.join(checkpoint_dir, "pytorch_model.bin")
-        
-        logger.info(f"Saving checkpoint to {checkpoint_path_tmp}...")
-        torch.save(checkpoint, checkpoint_path_tmp)
-        
-        # Atomic rename
-        os.replace(checkpoint_path_tmp, checkpoint_path)
-        checkpoint_path_tmp = None  # Mark as successfully renamed
-        logger.info(f"✓ Saved checkpoint to {checkpoint_path}")
-        
-    except Exception as e:
-        logger.error(f"❌ Failed to save checkpoint to disk: {e}")
-        
-        # Cleanup temporary file if it exists
-        if checkpoint_path_tmp and os.path.exists(checkpoint_path_tmp):
-            try:
-                logger.info(f"Cleaning up temporary file: {checkpoint_path_tmp}")
-                os.remove(checkpoint_path_tmp)
-            except Exception as cleanup_err:
-                logger.error(f"Failed to cleanup temporary file: {cleanup_err}")
-        
-        # Remove checkpoint directory if empty or incomplete
+    def _finalize_and_barrier(state_ref=None, checkpoint_dir=None, uploaded=False):
+        if state_ref is not None:
+            del state_ref
+        # free caches
         try:
-            if os.path.exists(checkpoint_dir) and not os.listdir(checkpoint_dir):
-                os.rmdir(checkpoint_dir)
+            torch.cuda.empty_cache()
         except Exception:
             pass
-        
-        raise e
-    
-    # Upload to wandb if enabled (and delete local copy after successful upload to save disk space)
-    checkpoint_uploaded = False
-    if config.use_wandb and config.wandb_save_checkpoints and WANDB_AVAILABLE and checkpoint_path is not None:
+        # barrier to ensure all ranks synced after save/upload
+        if dist.is_available() and dist.is_initialized():
+            dist.barrier()
+        if uploaded and checkpoint_dir and is_rank0:
+            try:
+                shutil.rmtree(checkpoint_dir)
+                logger.info(f"Deleted local checkpoint dir: {checkpoint_dir}")
+            except Exception:
+                logger.warning(f"Could not delete local checkpoint dir: {checkpoint_dir}")
         try:
-            _upload_checkpoint_to_wandb(checkpoint_path, step, stage, config)
-            checkpoint_uploaded = True
-            
-            # Delete local checkpoint after successful upload to save disk space
-            logger.info(f"✓ Checkpoint uploaded to wandb. Deleting local copy to save disk space...")
+            model.train()
+        except Exception:
+            pass
+        try:
+            optimizer.zero_grad(set_to_none=True)
+        except Exception:
+            pass
+        if dist.is_available() and dist.is_initialized():
+            dist.barrier()
+
+    # prepare base dir and disk check
+    base_checkpoint_dir = getattr(config, "checkpoint_dir", None) or os.path.join(config.output_dir, "checkpoints")
+    stat = shutil.disk_usage(base_checkpoint_dir if os.path.exists(base_checkpoint_dir) else config.output_dir)
+    free_gb = stat.free / (1024 ** 3)
+    if free_gb < 2.0:
+        logger.warning(f"⚠️ Low disk space: {free_gb:.2f}GB free — attempting cloud-only save")
+
+    # Build StateDictOptions used for dcp.save (we choose sharded/save-per-rank mode for efficiency)
+    save_options = StateDictOptions(
+        full_state_dict=True,
+        cpu_offload=True,
+        ignore_frozen_params=False,
+        keep_submodule_prefixes=True,
+        strict=True,
+        broadcast_from_rank0=True,
+        flatten_optimizer_state_dict=False,
+        dsd_fqn_modifiers='_fqn_modifiers',
+    )
+
+    # Build the Stateful wrapper
+    meta = {"epoch": epoch, "step": step}
+    if global_step is not None:
+        meta["global_step"] = global_step
+    if stage is not None:
+        meta["stage"] = stage
+
+    save_optimizer_state = getattr(config, "save_optimizer_state", True)
+    app_state = AppState(model=model, optimizer=optimizer if save_optimizer_state else None,
+                         scheduler=(scheduler if save_optimizer_state else None),
+                         scaler=scaler if save_optimizer_state else None,
+                         state_dict_options=save_options,
+                         meta=meta, dataloader_state=_capture_dataloader_state(dataloader))
+
+    # create a namespace dict (DCP expects mapping of stateful objects)
+    state_to_save = {"app": app_state}
+
+    # checkpoint directory for this step
+    checkpoint_dir = os.path.join(base_checkpoint_dir, f"checkpoint-{step}")
+    os.makedirs(base_checkpoint_dir, exist_ok=True)
+
+    # CALL DCP SAVE (collective) -- this writes sharded checkpoint files to checkpoint_dir
+    dcp.save(state_to_save, checkpoint_id=checkpoint_dir)
+
+    # After dcp.save returns, all ranks have participated and files are on disk.
+    # Non-rank0 can finalize and return (we still barrier inside finalize).
+    if not is_rank0:
+        _finalize_and_barrier(state_ref=None)
+        return
+
+    # Rank0: Optionally upload to HF Hub (we need a full in-memory state for single-file upload).
+    uploaded_to_hf = False
+    if getattr(config, "use_hf_hub", False) and HF_HUB_AVAILABLE:
+        # gather a full in-memory state on rank0 for upload
+        upload_options = StateDictOptions(
+            full_state_dict=True,
+            cpu_offload=True,
+            ignore_frozen_params=False,
+            keep_submodule_prefixes=True,
+            strict=True,
+            broadcast_from_rank0=True,  # ensure rank0 gets full dict
+            flatten_optimizer_state_dict=False,
+            dsd_fqn_modifiers='_fqn_modifiers',
+        )
+        # get_state_dict will be collective; all ranks must call it
+        dcp_res_for_upload = get_state_dict(model, [optimizer] if getattr(config, "save_optimizer_state", True) else [], options=upload_options)
+        # only rank0 proceeds to upload; others will return after barrier inside finalize
+        if not isinstance(dcp_res_for_upload, dict) or ("model" not in dcp_res_for_upload):
+            raise RuntimeError("DCP get_state_dict for upload returned unexpected result")
+        # Build checkpoint dict in-memory and upload via your existing helper
+        checkpoint_in_memory = {"model": dcp_res_for_upload.get("model")}
+        if getattr(config, "save_optimizer_state", True):
+            checkpoint_in_memory["optimizer"] = dcp_res_for_upload.get("optimizer") or dcp_res_for_upload.get("optim")
+            try:
+                checkpoint_in_memory["scheduler"] = scheduler.state_dict()
+            except Exception:
+                logger.warning("Could not get scheduler.state_dict() for upload")
+            if scaler is not None:
+                try:
+                    checkpoint_in_memory["scaler"] = scaler.state_dict()
+                except Exception:
+                    checkpoint_in_memory["scaler"] = scaler
+        checkpoint_in_memory.update(meta)
+
+        uploaded_to_hf = _upload_checkpoint_to_hf_hub(checkpoint_in_memory, step, stage, config)
+        if uploaded_to_hf:
+            logger.info(f"✓ Checkpoint at step {step} uploaded to HF Hub (no local disk used)")
+            if getattr(config, "save_total_limit", None) is not None:
+                _cleanup_old_checkpoints(config, base_checkpoint_dir, keep_latest_n=0)
+            # finalize and return (will do barrier)
+            _finalize_and_barrier(state_ref=dcp_res_for_upload.get("model"), checkpoint_dir=None, uploaded=True)
+            return
+
+    # If not uploaded to HF, prepare local artifact for wandb if requested:
+    checkpoint_uploaded = False
+    if getattr(config, "use_wandb", False) and getattr(config, "wandb_save_checkpoints", False) and WANDB_AVAILABLE:
+        # create a tar.gz archive of the checkpoint dir (rank0 only)
+        archive_base = os.path.join(base_checkpoint_dir, f"checkpoint-{step}")
+        archive_path = shutil.make_archive(archive_base, 'gztar', root_dir=checkpoint_dir)
+        # upload archive file via your helper
+        _upload_checkpoint_to_wandb(archive_path, step, stage, config)
+        checkpoint_uploaded = True
+        # delete archive and optionally the directory
+        try:
+            os.remove(archive_path)
+        except Exception:
+            pass
+        try:
             shutil.rmtree(checkpoint_dir)
-            logger.info(f"✓ Deleted local checkpoint: {checkpoint_dir}")
-            
-        except Exception as e:
-            logger.warning(f"Failed to upload checkpoint to wandb: {e}. Keeping local copy.")
-            checkpoint_uploaded = False
-    
-    # Log final status
+        except Exception:
+            pass
+        logger.info("✓ Checkpoint uploaded to wandb and local copy cleaned up")
+
     if checkpoint_uploaded:
         logger.info(f"✓ Checkpoint at step {step} saved to wandb only (local copy deleted)")
     else:
         logger.info(f"✓ Checkpoint at step {step} saved locally at {checkpoint_dir}")
+
+    # finalize: free memory & barrier so training can continue safely across ranks
+    _finalize_and_barrier(state_ref=None, checkpoint_dir=checkpoint_dir, uploaded=checkpoint_uploaded)
+
+
+def resume_training_state(
+    checkpoint_path: str,
+    model,
+    optimizer=None,
+    scheduler=None,
+    config: TrainingConfig = None,
+    dataloader: Optional[StatefulDataLoader] = None,
+    scaler: Optional[object] = None,
+) -> dict:
+    """
+    Restore training state (model/optimizer/scheduler/scaler + dataloader) from a DCP checkpoint.
+    
+    Args:
+        checkpoint_path: Path to a checkpoint directory or the parent "checkpoints" directory.
+        model: Model instance to load weights into.
+        optimizer: Optional optimizer instance.
+        scheduler: Optional LR scheduler.
+        config: Training configuration (used for logging + options).
+        dataloader: Optional StatefulDataLoader whose state should be restored.
+        scaler: Optional GradScaler instance.
+    
+    Returns:
+        Metadata dictionary stored in the checkpoint (epoch, step, stage, etc.).
+    """
+    if config is None:
+        raise ValueError("TrainingConfig must be provided when resuming from checkpoint")
+    
+    checkpoint_dir = _resolve_checkpoint_dir(checkpoint_path)
+    load_options = StateDictOptions(
+        full_state_dict=True,
+        cpu_offload=True,
+        ignore_frozen_params=False,
+        keep_submodule_prefixes=True,
+        strict=True,
+        broadcast_from_rank0=True,
+        flatten_optimizer_state_dict=False,
+        dsd_fqn_modifiers='_fqn_modifiers',
+    )
+    
+    app_state = AppState(
+        model=model,
+        optimizer=optimizer if getattr(config, "save_optimizer_state", True) else None,
+        scheduler=scheduler if getattr(config, "save_optimizer_state", True) else None,
+        scaler=scaler if getattr(config, "save_optimizer_state", True) else None,
+        state_dict_options=load_options,
+    )
+    state_map = {"app": app_state}
+    
+    logger.info(f"Loading training state from checkpoint directory: {checkpoint_dir}")
+    dcp.load(state_map, checkpoint_id=checkpoint_dir)
+    
+    if dataloader is not None and app_state.dataloader_state is not None:
+        if hasattr(dataloader, "load_state_dict"):
+            try:
+                dataloader.load_state_dict(app_state.dataloader_state)
+                logger.info("✓ Restored dataloader state from checkpoint")
+            except Exception as exc:
+                logger.warning(f"Failed to load dataloader state_dict: {exc}")
+        else:
+            logger.warning("Provided dataloader does not implement load_state_dict; skipping dataloader resume")
+    
+    meta = dict(app_state.meta)
+    if "stage" not in meta:
+        meta["stage"] = None
+    if "step" not in meta:
+        meta["step"] = 0
+    if "global_step" not in meta:
+        meta["global_step"] = 0
+    
+    if dist.is_available() and dist.is_initialized():
+        dist.barrier()
+    
+    logger.info(
+        f"✓ Training state loaded: stage={meta.get('stage')}, step={meta.get('step')}, "
+        f"global_step={meta.get('global_step')}"
+    )
+    return meta
 
 
 def _cleanup_old_checkpoints(config: TrainingConfig, checkpoint_dir: Optional[str] = None, keep_latest_n: Optional[int] = None):
@@ -505,11 +710,91 @@ def load_checkpoint(
     
     # Load model state dict
     if "model" in checkpoint:
-        # Note: text_encoder is not saved in checkpoint (frozen, uses pretrained weights)
-        # The model class has _keys_to_ignore_on_load_missing = ["text_encoder", ...]
-        # so it will automatically skip missing text_encoder keys
-        model.load_state_dict(checkpoint["model"], strict=False)
-        logger.info("✓ Model state dict loaded (text_encoder uses pretrained weights)")
+        # Note: For SeamlessM4Tv2ForSpeechToText: no text_encoder exists, so no keys to skip
+        # For SeamlessM4Tv2ForTextToText: text_encoder may be missing if it was excluded
+        # The model class has _keys_to_ignore_on_load_missing = ["text_encoder", "t2u_model", "vocoder"]
+        # so it will automatically skip missing text_encoder keys if present
+        
+        # Check if this is a Stage A checkpoint (only has speech_encoder)
+        checkpoint_stage = checkpoint.get("stage")
+        checkpoint_state_dict = checkpoint["model"]
+        checkpoint_keys = set(checkpoint_state_dict.keys())
+        has_only_speech_encoder = (
+            all(k.startswith("speech_encoder.") for k in checkpoint_keys) and
+            len(checkpoint_keys) > 0 and
+            not any(k.startswith("text_decoder.") for k in checkpoint_keys) and
+            not any(k.startswith("lm_head.") for k in checkpoint_keys)
+        )
+        
+        if checkpoint_stage == "A" or has_only_speech_encoder:
+            logger.info(f"Detected Stage A checkpoint (only speech_encoder present)")
+            logger.info(f"  text_decoder and lm_head will keep pretrained weights (not loaded from checkpoint)")
+        
+        try:
+            missing_keys, unexpected_keys = model.load_state_dict(checkpoint["model"], strict=strict)
+            
+            # Log missing keys (excluding those in _keys_to_ignore_on_load_missing)
+            if missing_keys:
+                ignored_keys = getattr(model, "_keys_to_ignore_on_load_missing", [])
+                actual_missing = [k for k in missing_keys if not any(k.startswith(prefix) for prefix in ignored_keys)]
+                
+                # For Stage A checkpoints, text_decoder and lm_head are expected to be missing
+                if checkpoint_stage == "A" or has_only_speech_encoder:
+                    stage_a_expected_missing = [
+                        k for k in actual_missing 
+                        if k.startswith("text_decoder.") or k.startswith("lm_head.")
+                    ]
+                    other_missing = [k for k in actual_missing if k not in stage_a_expected_missing]
+                    
+                    if stage_a_expected_missing:
+                        logger.info(f"✓ Stage A: {len(stage_a_expected_missing)} expected missing keys (text_decoder, lm_head)")
+                        logger.info(f"  These will keep pretrained weights (not trained in Stage A)")
+                    
+                    if other_missing:
+                        logger.warning(f"⚠️  {len(other_missing)} unexpected missing keys (not text_decoder/lm_head):")
+                        for key in other_missing[:10]:
+                            logger.warning(f"      - {key}")
+                        if len(other_missing) > 10:
+                            logger.warning(f"      ... and {len(other_missing) - 10} more")
+                else:
+                    if actual_missing:
+                        logger.warning(f"⚠️  {len(actual_missing)} keys were not initialized from checkpoint:")
+                        for key in actual_missing[:10]:
+                            logger.warning(f"      - {key}")
+                        if len(actual_missing) > 10:
+                            logger.warning(f"      ... and {len(actual_missing) - 10} more")
+                
+                if len(actual_missing) < len(missing_keys):
+                    ignored_count = len(missing_keys) - len(actual_missing)
+                    logger.info(f"ℹ️  {ignored_count} keys ignored (in _keys_to_ignore_on_load_missing)")
+            
+            # Log unexpected keys
+            if unexpected_keys:
+                logger.warning(f"⚠️  {len(unexpected_keys)} unexpected keys in checkpoint (will be ignored):")
+                for key in unexpected_keys[:10]:
+                    logger.warning(f"      - {key}")
+                if len(unexpected_keys) > 10:
+                    logger.warning(f"      ... and {len(unexpected_keys) - 10} more")
+            
+            # Check if model has text_encoder to provide appropriate log message
+            has_text_encoder = hasattr(model, "text_encoder")
+            if has_text_encoder:
+                logger.info("✓ Model state dict loaded (text_encoder uses pretrained weights if excluded)")
+            else:
+                logger.info("✓ Model state dict loaded (SeamlessM4Tv2ForSpeechToText)")
+                
+        except RuntimeError as e:
+            if "Missing key(s)" in str(e) or "Unexpected key(s)" in str(e):
+                logger.error(f"❌ Failed to load model state dict: {e}")
+                logger.error("This may happen if checkpoint was saved with different model architecture")
+                if strict:
+                    logger.info("Retrying with strict=False...")
+                    missing_keys, unexpected_keys = model.load_state_dict(checkpoint["model"], strict=False)
+                    logger.warning("✓ Loaded with strict=False (some keys may be missing or unexpected)")
+                else:
+                    raise
+            else:
+                raise
     
     # Load optimizer state dict
     if optimizer is not None and "optimizer" in checkpoint:

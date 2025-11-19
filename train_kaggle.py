@@ -21,6 +21,7 @@ os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
 import torch
 import torch.distributed as dist
 from torch.utils.data import DataLoader
+from torchdata.stateful_dataloader import StatefulDataLoader
 from torch.utils.data.distributed import DistributedSampler
 import argparse
 
@@ -33,8 +34,9 @@ from datasets import (
 from model_utils import (
     setup_distributed,
     cleanup_distributed,
-    create_model,
-    wrap_model_with_fsdp
+    load_pretrained_model,
+    wrap_model_with_fsdp,
+    wrap_teacher_model_with_fsdp
 )
 from optimizer_utils import create_optimizer, add_new_param_groups_to_optimizer
 from scheduler_utils import create_cosine_scheduler, get_current_lr_multiplier
@@ -214,8 +216,8 @@ def main(config: TrainingConfig | None = None):
                 logger.warning("    3. Enabling gradient checkpointing")
                 logger.warning("    4. Using CPU offload")
     
-    # Create model
-    model, model_config = create_model(config)
+    # Load pretrained model
+    model, model_config, teacher_model = load_pretrained_model(config)
     
     processor = AutoProcessor.from_pretrained("facebook/seamless-m4t-v2-large") 
     
@@ -224,8 +226,8 @@ def main(config: TrainingConfig | None = None):
     train_dataset = ViBaSpeechToTextDataset(
         excel_path=config.excel_path,
         audio_col=config.audio_col,
-        vi_col=config.vi_col,
-        en_col=config.en_col,
+        vie_col=config.vie_col,
+        eng_col=config.eng_col,
         target_sr=16000,
         mono=True,
         augment_fn=None,
@@ -241,15 +243,15 @@ def main(config: TrainingConfig | None = None):
         num_mel_bins=80,
         padding_value=0.0,
         stride=2,
-    ) 
+    )
 
     data_collator = DataCollatorSpeechToText(
         feature_extractor=feature_extractor,
         processor=processor,
         padding=True,
         pad_to_multiple_of=8,
-        target_language="vi",
-        pivot_language="en"
+        target_language="vie",
+        pivot_language="eng"
     )
     
     # Create DistributedSampler for proper data distribution across GPUs
@@ -266,11 +268,11 @@ def main(config: TrainingConfig | None = None):
         train_sampler = None
         logger.info("Single GPU training, no DistributedSampler")
     
-    train_dataloader = DataLoader(
+    train_dataloader = StatefulDataLoader(
         train_dataset,
         batch_size=config.per_device_train_batch_size,
-        sampler=train_sampler,  # Use sampler instead of shuffle
-        shuffle=(train_sampler is None),  # Only shuffle if no sampler
+        sampler=train_sampler,
+        shuffle=(train_sampler is None),
         collate_fn=data_collator,
         num_workers=2,
         pin_memory=True,
@@ -323,7 +325,10 @@ def main(config: TrainingConfig | None = None):
     
     # Wrap with FSDP after stage setup
     model = wrap_model_with_fsdp(model, config, model_config, rank)
-    
+    if teacher_model is not None:
+        teacher_model = wrap_teacher_model_with_fsdp(teacher_model, config, model_config, rank)
+        teacher_model.eval()
+
     # Create optimizer and scheduler
     # IMPORTANT: Warmup should be calculated based on TOTAL training steps, not just Stage A
     # This ensures LR schedule is consistent across all stages
@@ -336,6 +341,7 @@ def main(config: TrainingConfig | None = None):
     # Create trainer
     trainer = CurriculumTrainer(
         model=model,
+        teacher_model=teacher_model,
         train_dataloader=train_dataloader,
         optimizer=optimizer,
         scheduler=scheduler,
@@ -349,19 +355,6 @@ def main(config: TrainingConfig | None = None):
     trainer.train_stage(stage="A", num_steps=stage_a_steps)
     global_step = trainer.global_step
     
-    # Evaluate after Stage A
-    if rank == 0 and config.eval_after_stage:
-        logger.info("\nEvaluating after Stage A...")
-        trainer.run_evaluation(
-            eval_dataset_path=config.eval_dataset_path,
-            beam_size=config.eval_beam_size,
-            max_samples=config.eval_max_samples_periodic,
-            stage="A",
-        )
-    
-    # Save Stage A checkpoint
-    if rank == 0:
-        save_checkpoint(model, optimizer, scheduler, 0, global_step, config, rank, stage="A")
     
     # ========================================================================
     # STAGE B: Unfreeze top-k decoder layers (Progressive rounds)
@@ -409,21 +402,8 @@ def main(config: TrainingConfig | None = None):
         if rank == 0 and (round_idx + 1) % 2 == 0:
             save_checkpoint(model, optimizer, scheduler, 0, global_step, config, rank, stage=f"B-round{round_idx+1}")
     
-    # Save Stage B final checkpoint
-    if rank == 0:
-        save_checkpoint(model, optimizer, scheduler, 0, global_step, config, rank, stage="B")
     
     logger.info(f"\n✓ Completed all {config.num_stage_b_rounds} rounds of Stage B")
-    
-    # Evaluate after Stage B
-    if rank == 0 and config.eval_after_stage:
-        logger.info("\nEvaluating after Stage B...")
-        trainer.run_evaluation(
-            eval_dataset_path=config.eval_dataset_path,
-            beam_size=config.eval_beam_size,
-            max_samples=config.eval_max_samples_periodic,
-            stage="B",
-        )
     
     # ========================================================================
     # STAGE C: Full decoder unfrozen
@@ -452,23 +432,6 @@ def main(config: TrainingConfig | None = None):
     # Train Stage C
     trainer.train_stage(stage="C", num_steps=stage_c_steps)
     global_step = trainer.global_step
-    
-    # Save final checkpoint
-    if rank == 0:
-        save_checkpoint(model, optimizer, scheduler, 0, global_step, config, rank, stage="C")
-    
-    # Final evaluation after Stage C
-    if rank == 0:
-        logger.info("\n🔍 Running FINAL evaluation...")
-        trainer.run_evaluation(
-            eval_dataset_path=config.eval_dataset_path,
-            beam_size=config.eval_beam_size,
-            max_samples=config.eval_max_samples_final,  # Evaluate all samples for final
-            stage="C_final",
-        )
-        logger.info(f"\n{'='*70}")
-        logger.info(f"🎉 Training completed! Final checkpoint saved at step {global_step}")
-        logger.info(f"{'='*70}\n")
     
     # Cleanup
     if config.use_wandb and WANDB_AVAILABLE and rank == 0:

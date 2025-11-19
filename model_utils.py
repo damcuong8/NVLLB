@@ -16,9 +16,9 @@ from torch.distributed.fsdp import (
     CPUOffload,
 )
 
-from speech2text_model import SeamlessM4Tv2ForSpeechToTextTrain_Pivot
+from speech2text_model_v2 import SeamlessM4Tv2ForSpeechToText, SeamlessM4Tv2ForTextToText
 from seamless_m4t_v2_config import SeamlessM4Tv2Config
-from configs import TrainingConfig, FSDPConfig
+from configs import TrainingConfig, FSDPStudentConfig, FSDPTeacherConfig
 from memory_tracker import log_memory_stats, print_memory_summary
 from accelerate import init_empty_weights
 
@@ -58,16 +58,8 @@ def cleanup_distributed():
         logger.info("Distributed process group destroyed")
 
 
-def create_model(config: TrainingConfig):
-    """
-    Create and configure the SeamlessM4T v2 model.
-    
-    Args:
-        config: Training configuration
-        
-    Returns:
-        Tuple of (model, model_config)
-    """
+def load_pretrained_model(config: TrainingConfig):
+    """Load pretrained model"""
     logger.info(f"Loading model configuration from {config.model_name_or_path}")
     
     # Create model config
@@ -78,14 +70,6 @@ def create_model(config: TrainingConfig):
     if 'RANK' in os.environ:
         rank = int(os.environ['RANK'])
     
-    # Create model
-    logger.info("Initializing SeamlessM4Tv2ForSpeechToTextTrain_Pivot model")
-    log_memory_stats("Before model creation", rank=rank)
-    
-    with init_empty_weights():
-        model = SeamlessM4Tv2ForSpeechToTextTrain_Pivot(model_config)
-    log_memory_stats("After model creation", rank=rank)
-
     # Check if model exists locally
     local_model_path = config.model_name_or_path
     
@@ -93,7 +77,7 @@ def create_model(config: TrainingConfig):
     # Load pretrained weights using from_pretrained()
     logger.info(f"Loading pretrained weights from {local_model_path}")
     try:
-        model = SeamlessM4Tv2ForSpeechToTextTrain_Pivot.from_pretrained(
+        model = SeamlessM4Tv2ForSpeechToText.from_pretrained(
             local_model_path,
             config=model_config,
             local_files_only=True,
@@ -102,7 +86,7 @@ def create_model(config: TrainingConfig):
     except Exception as e:
         logger.error(f"Failed to load model from {local_model_path}: {e}")
         logger.info("Attempting to load directly from HuggingFace...")
-        model = SeamlessM4Tv2ForSpeechToTextTrain_Pivot.from_pretrained(
+        model = SeamlessM4Tv2ForSpeechToText.from_pretrained(
             config.hf_repo_id,
             config=model_config,
             cache_dir="hf_models/X-Text-seamless-m4t-v2-large/",
@@ -110,9 +94,21 @@ def create_model(config: TrainingConfig):
             low_cpu_mem_usage=False,
         )
 
+    teacher_model = None
+    if config.use_kd:
+        logger.info("Loading teacher model directly from HuggingFace...")
+        teacher_model = SeamlessM4Tv2ForTextToText.from_pretrained(
+            config.hf_repo_id,
+            config=model_config,
+            cache_dir="hf_models/X-Text-seamless-m4t-v2-large/",
+            token=os.getenv("HF_TOKEN"),
+            low_cpu_mem_usage=False,
+        )
+        logger.info(f"✓ Teacher model loaded from HuggingFace")
+
     model.tie_weights()
 
-    return model, model_config
+    return model, model_config, teacher_model
 
 
 def _enable_gradient_checkpointing(model: nn.Module):
@@ -163,22 +159,22 @@ def wrap_model_with_fsdp(
     log_memory_stats("Before FSDP wrap", rank=rank)
     
     # Get sharding strategy
-    sharding_strategy = FSDPConfig.SHARDING_STRATEGIES.get(
+    sharding_strategy = FSDPStudentConfig.SHARDING_STRATEGIES.get(
         config.sharding_strategy,
-        FSDPConfig.SHARDING_STRATEGIES["FULL_SHARD"]
+        FSDPStudentConfig.SHARDING_STRATEGIES["FULL_SHARD"]
     )
     logger.info(f"Sharding strategy: {config.sharding_strategy}")
     
     # Get mixed precision policy
     mixed_precision_policy = None
     if config.use_mixed_precision:
-        mixed_precision_policy = FSDPConfig.get_mixed_precision_policy(
+        mixed_precision_policy = FSDPStudentConfig.get_mixed_precision_policy(
             config.mixed_precision_dtype
         )
         logger.info(f"Using mixed precision: {config.mixed_precision_dtype}")
     
     # Get auto wrap policy
-    auto_wrap_policy = FSDPConfig.get_auto_wrap_policy(model_config)
+    auto_wrap_policy = FSDPStudentConfig.get_auto_wrap_policy(model_config)
     
     # CPU offload config
     cpu_offload_config = CPUOffload(offload_params=True) if config.cpu_offload else None
@@ -203,4 +199,79 @@ def wrap_model_with_fsdp(
     print_memory_summary(rank=rank)
     
     return model
+
+
+def wrap_teacher_model_with_fsdp(
+    teacher_model: nn.Module,
+    config: TrainingConfig,
+    model_config,
+    rank: int,
+) -> nn.Module:
+    """
+    Wrap teacher model with FSDP for inference.
+    
+    Args:
+        teacher_model: The teacher model to wrap
+        config: Training configuration
+        model_config: Model configuration
+        rank: Process rank
+        
+    Returns:
+        FSDP-wrapped teacher model (or original teacher model if FSDP not enabled)
+    """
+    if teacher_model is None:
+        return None
+    
+    if not config.use_fsdp_teacher or config.world_size == 1:
+        logger.info("FSDP not enabled or single GPU training, returning unwrapped model")
+        return teacher_model
+    
+    # Get rank for logging
+    rank = getattr(config, 'local_rank', 0)
+    if 'RANK' in os.environ:
+        rank = int(os.environ['RANK'])
+    
+    logger.info("Wrapping model with FSDP")
+    log_memory_stats("Before FSDP wrap", rank=rank)
+    
+    # Get sharding strategy
+    sharding_strategy = FSDPTeacherConfig.SHARDING_STRATEGIES.get(
+        config.sharding_strategy_teacher,
+        FSDPTeacherConfig.SHARDING_STRATEGIES["FULL_SHARD"]
+    )
+    logger.info(f"Sharding strategy: {config.sharding_strategy_teacher}")
+    
+    # Get mixed precision policy
+    mixed_precision_policy = None
+    if config.use_mixed_precision_teacher:
+        mixed_precision_policy = FSDPTeacherConfig.get_mixed_precision_policy_teacher(
+            config.mixed_precision_dtype_teacher
+        )
+        logger.info(f"Using mixed precision: {config.mixed_precision_dtype_teacher}")
+    
+    # Get auto wrap policy
+    auto_wrap_policy = FSDPTeacherConfig.get_auto_wrap_policy_teacher(model_config)
+    
+    # CPU offload config
+    cpu_offload_config = CPUOffload(offload_params=True) if config.cpu_offload_teacher else None
+    if config.cpu_offload:
+        logger.info("CPU offload enabled")
+    
+
+    teacher_model = FSDP(
+        teacher_model,
+        sharding_strategy=sharding_strategy,
+        auto_wrap_policy=auto_wrap_policy,
+        mixed_precision=mixed_precision_policy,
+        cpu_offload=cpu_offload_config,
+        device_id=torch.cuda.current_device(),
+        limit_all_gathers=True,
+        use_orig_params=True,
+    )
+    
+    logger.info(f"✓ Teacher model wrapped with FSDP")
+    log_memory_stats("After FSDP wrap teacher model", rank=rank)
+    print_memory_summary(rank=rank)
+    
+    return teacher_model
 

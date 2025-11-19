@@ -36,19 +36,19 @@ class TrainingConfig:
     weight_decay: float = 0.0
     
     # Data configuration
-    max_audio_length: int = 33  # seconds
+    max_audio_length: int = 1.3  # seconds
     max_text_length: int = None  # tokens
     excel_path: str = "Bahnar_audio_nomalized/final_audio_labels_merged.csv"
-    audio_col: str = "source"
-    vi_col: str = "Tiếng Việt"
-    en_col: str = "Tiếng Anh"
+    audio_col: str = "Audio_path"
+    vie_col: str = "Tiếng Việt"
+    eng_col: str = "Tiếng Anh"
 
     # Curriculum Learning - Stage Configuration
     enable_curriculum: bool = True  # Enable 3-stage training
     
     # Stage A: Encoder-only (decoder frozen) - CRITICAL for low-resource speech
     stage_a_steps: Optional[int] = None  # Auto: max(5000, 0.05 * total_steps); recommend 0.4-0.6 for low-resource
-    encoder_lr: float = 6e-5  # HIGH LR: Encoder needs to learn new language from scratch
+    encoder_lr: float = 1e-5  # HIGH LR: Encoder needs to learn new language from scratch
     
     # Stage A auto-calculation constants
     min_stage_a_steps: int = None
@@ -59,17 +59,18 @@ class TrainingConfig:
     min_stage_b_steps: int = None
     stage_b_ratio: float = 0.3  # 30% of total steps
     num_stage_b_rounds: int = 6  # Number of rounds to progressively unfreeze
-    unfreeze_top_k: int = 6  # Number of top decoder layers to unfreeze progressively
-    decoder_lr: float = 1e-5  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
+    unfreeze_top_k: int = 4  # Number of top decoder layers to unfreeze progressively
+    decoder_lr: float = 5e-6  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
 
     
     # Stage C: Full decoder unfrozen - Fine-tuning phase
     use_layer_wise_lr_decay: bool = True  # ENABLE: Protect deeper layers with even lower LR
     layer_wise_lr_decay_rate: float = 0.9  # Each lower layer *= this rate (layer 0 gets lowest LR)
     
-    # Knowledge Distillation Weights (dynamic across stages)
-    kd_alpha_stage_a: float = 1.5 # KD weight in stage A
-    kd_alpha_stage_b: float = 1   # KD weight in stage B
+    # Knowledge Distillation with T2T teacher S2T student
+    use_kd: bool = False
+    kd_alpha_stage_a: float = 2 # KD weight in stage A
+    kd_alpha_stage_b: float = 1.2  # KD weight in stage B
     kd_alpha_stage_c_start: float = 0.8  # KD weight at start of stage C
     kd_alpha_stage_c_end: float = 0.5  # KD weight at end of stage C
     weight_ce: float = 1.0  # CE loss weight (constant)
@@ -80,9 +81,13 @@ class TrainingConfig:
     cpu_offload: bool = True  # Disabled to avoid CPU/CUDA mismatch during evaluation
     use_mixed_precision: bool = False
     mixed_precision_dtype: str = "fp16"  # fp16 or bf16
-    
-    # AMP configuration
-    use_amp: bool = True  # Automatic Mixed Precision
+
+    # FSDP teacher configuration
+    use_fsdp_teacher: bool = True
+    sharding_strategy_teacher: str = "FULL_SHARD"
+    cpu_offload_teacher: bool = False
+    use_mixed_precision_teacher: bool = False
+    mixed_precision_dtype_teacher: str = "fp16"  # fp16 or bf16
     
     # Torch.compile (PyTorch 2.x)
     use_torch_compile: bool = False
@@ -93,14 +98,14 @@ class TrainingConfig:
     # Checkpointing
     output_dir: str = "./output"  # Directory for logs and outputs
     checkpoint_dir: Optional[str] = None  # Directory for local checkpoints (if None, uses output_dir/checkpoints)
-    save_steps: int = 3668
+    save_steps: int = 6
     save_total_limit: int = 3
     resume_from_checkpoint: Optional[str] = None
     save_full_model: bool = True  # If True, save entire model including frozen text_encoder (~12GB). If False, only trainable parts (~10GB)
-    save_optimizer_state: bool = False  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
+    save_optimizer_state: bool = True  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
     
     # Logging
-    logging_steps: int = 10
+    logging_steps: int = 2
     use_wandb: bool = True
     wandb_project: str = "seamlessm4t-v2-finetuning-S2T"
     wandb_run_name: Optional[str] = None
@@ -117,7 +122,7 @@ class TrainingConfig:
     eval_at_start: bool = False  # Evaluate before training starts
     eval_after_stage: bool = False  # Evaluate after each curriculum stage
     eval_dataset_path: str = "Test_S2T_Bahnar/test_eng/audiotest.csv"
-    eval_audio_col: str = "audio"  # Column for audio files (use "Audio_path" instead of "source")
+    eval_audio_col: str = "Audio_path"  # Column for audio files (use "Audio_path" instead of "source")
     eval_batch_size: int = 1  # Batch size for evaluation (typically 1 for beam search)
     eval_beam_size: int = 1  # Beam size for beam search during evaluation
     eval_max_samples_periodic: int = 100  # Max samples for periodic evaluation (fast)
@@ -125,6 +130,12 @@ class TrainingConfig:
     
     # Optimization
     gradient_checkpointing: bool = True  # ✅ BẬT để giảm 50-70% peak memory
+
+    # Debugging / instrumentation
+    debug_print_masks: bool = False  # Print attention/label masks during training
+    debug_mask_steps: int = 2  # Number of initial steps per stage to log masks
+    debug_mask_max_examples: int = 2  # Number of samples to preview per mask
+    debug_mask_max_tokens: int = 60  # Number of time/token steps to preview per sample
     
     # Scheduler configuration (GLOBAL - applies to entire training across all stages)
     min_warmup_steps: int = 500  # Minimum warmup steps (fallback if warmup_ratio * total_steps < this)
@@ -175,8 +186,8 @@ class TrainingConfig:
 
 
 @dataclass
-class FSDPConfig:
-    """FSDP-specific configuration"""
+class FSDPStudentConfig:
+    """FSDP-specific student configuration"""
     
     # Sharding strategies
     SHARDING_STRATEGIES = {
@@ -207,7 +218,7 @@ class FSDPConfig:
     @staticmethod
     def get_auto_wrap_policy(model_config):
         """Get auto wrap policy for transformer layers"""
-        from speech2text_model import (
+        from speech2text_model_v2 import (
             SeamlessM4Tv2ConformerEncoderLayer,
             SeamlessM4Tv2EncoderLayer,
             SeamlessM4Tv2DecoderLayer,
@@ -224,3 +235,51 @@ class FSDPConfig:
             },
         )
 
+
+@dataclass
+class FSDPTeacherConfig:
+    """FSDP-specific teacher configuration"""
+    
+    # Sharding strategies
+    SHARDING_STRATEGIES = {
+        "FULL_SHARD": ShardingStrategy.FULL_SHARD,
+        "SHARD_GRAD_OP": ShardingStrategy.SHARD_GRAD_OP,
+        "NO_SHARD": ShardingStrategy.NO_SHARD,
+        "HYBRID_SHARD": ShardingStrategy.HYBRID_SHARD,
+    }
+    
+    @staticmethod
+    def get_mixed_precision_policy_teacher(dtype: str = "fp16"):
+        """Get mixed precision policy for FSDP"""
+        if dtype == "bf16":
+            return MixedPrecision(
+                param_dtype=torch.bfloat16,
+                reduce_dtype=torch.bfloat16,
+                buffer_dtype=torch.bfloat16,
+            )
+        elif dtype == "fp16":
+            return MixedPrecision(
+                param_dtype=torch.float16,
+                reduce_dtype=torch.float16,
+                buffer_dtype=torch.float16,
+            )
+        else:
+            return None
+    
+    @staticmethod
+    def get_auto_wrap_policy_teacher(model_config):
+        """Get auto wrap policy for transformer layers"""
+        from speech2text_model_v2 import (
+            SeamlessM4Tv2Encoder,
+            SeamlessM4Tv2Decoder,
+        )
+        
+        from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
+        
+        return partial(
+            transformer_auto_wrap_policy,
+            transformer_layer_cls={
+                SeamlessM4Tv2Encoder,
+                SeamlessM4Tv2Decoder,
+            },
+        )

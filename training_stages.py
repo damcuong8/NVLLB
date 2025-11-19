@@ -31,7 +31,6 @@ def freeze_module(module: nn.Module, freeze: bool = True):
 def setup_stage_a(model: nn.Module, config: TrainingConfig):
     """
     Stage A: Freeze decoder, train only encoder
-    - text_encoder.eval() + requires_grad=False (teacher, always frozen)
     - text_decoder frozen
     - lm_head optionally frozen
     - speech_encoder trainable
@@ -43,11 +42,6 @@ def setup_stage_a(model: nn.Module, config: TrainingConfig):
     logger.info("="*70)
     logger.info("Setting up Stage A: Encoder-only training")
     logger.info("="*70)
-    
-    # Freeze text encoder (teacher - always frozen)
-    if hasattr(model, 'text_encoder'):
-        freeze_module(model.text_encoder, freeze=True)
-        logger.info("✓ Text encoder frozen (teacher)")
     
     # Freeze text decoder
     freeze_module(model.text_decoder, freeze=True)
