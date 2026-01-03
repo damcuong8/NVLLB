@@ -22,84 +22,101 @@ class TrainingConfig:
     """Configuration for training hyperparameters with curriculum learning"""
     
     # Model configuration
-    model_name_or_path: str = "hf_models/models--cuong06--X-Text-seamless-m4t-v2-large"  # Local path to model
+    model_name_or_path: str = "hf_models/X-Text-seamless-m4t-v2-large"  # Local path to model
     hf_repo_id: str = "facebook/seamless-m4t-v2-large"  # HuggingFace repo ID for download
     is_pretrained: bool = True  # True if loading pretrained weights, False if from scratch
     hf_cache_dir: Optional[str] = None  # Cache directory for HuggingFace models (auto-detect Kaggle if None)
     force_download: bool = False  # Force re-download even if local model exists
     
     # Training hyperparameters
-    num_epochs: int = 3
-    per_device_train_batch_size: int = 2
-    gradient_accumulation_steps: int = 2
+    num_epochs: int = 6.0
+    per_device_train_batch_size: int = 8
+    gradient_accumulation_steps: int = 8
     max_grad_norm: float = 1.0
-    weight_decay: float = 0.0
+    weight_decay: float = 0.05
+    
+    # Adam optimizer configuration
+    adam_beta1: float = 0.9  # Beta1 for Adam optimizer
+    adam_beta2: float = 0.996  # Beta2 for Adam optimizer
+    adam_eps: float = 1e-6  # Epsilon for Adam optimizer
     
     # Data configuration
-    max_audio_length: int = 1.3  # seconds
+    max_audio_length: int = 40 # seconds
     max_text_length: int = None  # tokens
     excel_path: str = "Bahnar_audio_nomalized/final_audio_labels_merged.csv"
     audio_col: str = "Audio_path"
     vie_col: str = "Tiếng Việt"
     eng_col: str = "Tiếng Anh"
 
+    use_augmentation: bool = False
+    use_spec_augment: bool = False
+
     # Curriculum Learning - Stage Configuration
     enable_curriculum: bool = True  # Enable 3-stage training
     
     # Stage A: Encoder-only (decoder frozen) - CRITICAL for low-resource speech
     stage_a_steps: Optional[int] = None  # Auto: max(5000, 0.05 * total_steps); recommend 0.4-0.6 for low-resource
-    encoder_lr: float = 1e-5  # HIGH LR: Encoder needs to learn new language from scratch
+    encoder_lr: float = 3e-5  # HIGH LR: Encoder needs to learn new language from scratch
     
     # Stage A auto-calculation constants
     min_stage_a_steps: int = None
-    stage_a_ratio: float = 0.5  # 50% of total steps
+    stage_a_ratio: float = 0.8  # 50% of total steps
     
     # Stage B: Unfreeze top-k decoder layers (progressive, 6 rounds)
     stage_b_steps: Optional[int] = None  # If None, compute from ratio below
     min_stage_b_steps: int = None
-    stage_b_ratio: float = 0.3  # 30% of total steps
-    num_stage_b_rounds: int = 6  # Number of rounds to progressively unfreeze
+    stage_b_ratio: float = 0.2  # 30% of total steps
+    num_stage_b_rounds: int = None  # Number of rounds to progressively unfreeze
     unfreeze_top_k: int = 4  # Number of top decoder layers to unfreeze progressively
-    decoder_lr: float = 5e-6  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
-
+    decoder_lr: float = 3e-6  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
     
     # Stage C: Full decoder unfrozen - Fine-tuning phase
     use_layer_wise_lr_decay: bool = True  # ENABLE: Protect deeper layers with even lower LR
     layer_wise_lr_decay_rate: float = 0.9  # Each lower layer *= this rate (layer 0 gets lowest LR)
     
     # Knowledge Distillation with T2T teacher S2T student
-    use_kd: bool = False
-    kd_alpha_stage_a: float = 2 # KD weight in stage A
-    kd_alpha_stage_b: float = 1.2  # KD weight in stage B
-    kd_alpha_stage_c_start: float = 0.8  # KD weight at start of stage C
+    use_kd: bool = True
+    use_token_kd: bool = True
+    use_encoder_kd: bool = True
+
+    tau_teacher_kd: float = 1.0
+
+    encoder_kd_alpha: float = 2.0
+    kd_alpha_stage_a: float = 1.0 # KD weight in stage A
+    kd_alpha_stage_b: float = 1.0  # KD weight in stage B
+    kd_alpha_stage_c_start: float = 1.0  # KD weight at start of stage C
     kd_alpha_stage_c_end: float = 0.5  # KD weight at end of stage C
     weight_ce: float = 1.0  # CE loss weight (constant)
     
     # FSDP configuration
-    use_fsdp: bool = True
+    use_fsdp: bool = False
     sharding_strategy: str = "FULL_SHARD"  # FULL_SHARD, SHARD_GRAD_OP, NO_SHARD
-    cpu_offload: bool = True  # Disabled to avoid CPU/CUDA mismatch during evaluation
+    cpu_offload: bool = False  # Disabled to avoid CPU/CUDA mismatch during evaluation
     use_mixed_precision: bool = False
     mixed_precision_dtype: str = "fp16"  # fp16 or bf16
 
+    use_amp: bool = True
+    amp_dtype: str = "bf16"
+
     # FSDP teacher configuration
-    use_fsdp_teacher: bool = True
+    use_fsdp_teacher: bool = False
     sharding_strategy_teacher: str = "FULL_SHARD"
     cpu_offload_teacher: bool = False
     use_mixed_precision_teacher: bool = False
     mixed_precision_dtype_teacher: str = "fp16"  # fp16 or bf16
     
     # Torch.compile (PyTorch 2.x)
-    use_torch_compile: bool = False
-    torch_compile_backend: str = "inductor"  # typical: inductor
-    torch_compile_mode: str = "default"      # default | reduce-overhead | max-autotune
+    use_torch_compile: bool = True
+    torch_compile_backend: str = "inductor"
+    torch_compile_mode: str = "default"
     torch_compile_fullgraph: bool = False
+    torch_compile_dynamic: bool = False
     
     # Checkpointing
     output_dir: str = "./output"  # Directory for logs and outputs
     checkpoint_dir: Optional[str] = None  # Directory for local checkpoints (if None, uses output_dir/checkpoints)
-    save_steps: int = 6
-    save_total_limit: int = 3
+    save_steps: int = 100000
+    save_total_limit: int = 2
     resume_from_checkpoint: Optional[str] = None
     save_full_model: bool = True  # If True, save entire model including frozen text_encoder (~12GB). If False, only trainable parts (~10GB)
     save_optimizer_state: bool = True  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
@@ -118,28 +135,31 @@ class TrainingConfig:
     hf_hub_private: bool = False  # Make repo private
     
     # Evaluation settings
-    eval_steps: int = 0  # Evaluate every N steps
+    eval_steps: int = 300  # Evaluate every N steps
     eval_at_start: bool = False  # Evaluate before training starts
     eval_after_stage: bool = False  # Evaluate after each curriculum stage
-    eval_dataset_path: str = "Test_S2T_Bahnar/test_eng/audiotest.csv"
+    eval_dataset_path: str = "Test_S2T_Bahnar/oneway_test.csv"
     eval_audio_col: str = "Audio_path"  # Column for audio files (use "Audio_path" instead of "source")
-    eval_batch_size: int = 1  # Batch size for evaluation (typically 1 for beam search)
-    eval_beam_size: int = 1  # Beam size for beam search during evaluation
-    eval_max_samples_periodic: int = 100  # Max samples for periodic evaluation (fast)
+    eval_batch_size: int = 4  # Batch size for evaluation (typically 1 for beam search)
+    eval_beam_size: int = 5  # Beam size for beam search during evaluation
+    eval_max_samples_periodic: int = 200  # Max samples for periodic evaluation (fast)
     eval_max_samples_final: Optional[int] = None  # Max samples for final evaluation (all)
     
-    # Optimization
-    gradient_checkpointing: bool = True  # ✅ BẬT để giảm 50-70% peak memory
+    # Optimization - Gradient Checkpointing
+    gradient_checkpointing: bool = True  # ✅ Master switch: BẬT để giảm 50-70% peak memory
+    gradient_checkpointing_speech_encoder: bool = True  # Enable for speech_encoder (recommended: True)
+    gradient_checkpointing_text_decoder: bool = True  # Enable for text_decoder (recommended: False for speed)
+    gradient_checkpointing_text_encoder: bool = True  # Enable for text_encoder (recommended: False for speed)
 
     # Debugging / instrumentation
-    debug_print_masks: bool = False  # Print attention/label masks during training
+    debug_print_masks: bool = True  # Print attention/label masks during training
     debug_mask_steps: int = 2  # Number of initial steps per stage to log masks
     debug_mask_max_examples: int = 2  # Number of samples to preview per mask
     debug_mask_max_tokens: int = 60  # Number of time/token steps to preview per sample
     
     # Scheduler configuration (GLOBAL - applies to entire training across all stages)
-    min_warmup_steps: int = 500  # Minimum warmup steps (fallback if warmup_ratio * total_steps < this)
-    warmup_ratio: float = 0.05  # Warmup ratio relative to TOTAL training steps (all stages)
+    min_warmup_steps: int = 100  # Minimum warmup steps (fallback if warmup_ratio * total_steps < this)
+    warmup_ratio: float = 0.1  # Warmup ratio relative to TOTAL training steps (all stages)
     min_lr_ratio: float = 0.1  # Minimum LR ratio for cosine scheduler (LR decays to base_lr * min_lr_ratio)
     
     # Random seed
@@ -148,6 +168,18 @@ class TrainingConfig:
     # Distributed
     local_rank: int = -1
     world_size: int = 2
+    
+    # LoRA configuration (for PEFT training)
+    use_lora: bool = False  # Enable LoRA training
+    lora_r: int = 8  # LoRA rank
+    lora_alpha: int = 16  # LoRA alpha (scaling factor)
+    lora_dropout: float = 0.1  # LoRA dropout
+    lora_target_modules: list = field(default_factory=lambda: [
+        "q_proj", "k_proj", "v_proj", "out_proj",  # Attention modules (SeamlessM4T uses out_proj, not o_proj)
+        "fc1", "fc2",  # FeedForward modules (SeamlessM4T uses fc1/fc2, not gate_proj/up_proj/down_proj)
+    ])  # Target modules for LoRA
+    lora_bias: str = "none"  # LoRA bias: "none", "all", or "lora_only"
+    lora_task_type: str = "SEQ_2_SEQ_LM"  # Task type for LoRA (SEQ_2_SEQ_LM for speech-to-text)
     
     
     @property
