@@ -7,6 +7,7 @@ Usage:
 """
 
 import argparse
+import csv
 import json
 import os
 from collections import defaultdict
@@ -20,6 +21,7 @@ from evaluation import Evaluator
 from speech2text_model_v2 import SeamlessM4Tv2ForSpeechToText
 from checkpoint_utils import load_checkpoint
 from safetensors.torch import safe_open
+from torch.distributed.checkpoint.format_utils import dcp_to_torch_save
 
 
 def _validate_local_model_dir(model_dir: str):
@@ -371,24 +373,75 @@ def compare_model_params_before_after(model_state_dict_before, model_state_dict_
     print("="*80 + "\n")
 
 
+def _load_checkpoint_state_dict(checkpoint_path: str):
+    """Load state dict from checkpoint file for comparison purposes."""
+    if not os.path.exists(checkpoint_path):
+        print(f"  ⚠️  Checkpoint file not found: {checkpoint_path}")
+        return None, None
+    
+    try:
+        # Try loading as PyTorch checkpoint first
+        checkpoint = torch.load(checkpoint_path, map_location="cpu")
+        
+        # Debug: print checkpoint structure
+        if isinstance(checkpoint, dict):
+            print(f"  [DEBUG] Checkpoint file: {checkpoint_path}")
+            print(f"  [DEBUG] Checkpoint top-level keys: {list(checkpoint.keys())}")
+            
+            # Check for model key
+            if "model" in checkpoint:
+                state_dict = checkpoint["model"]
+                print(f"  [DEBUG] Found 'model' key with {len(state_dict)} parameters")
+                if isinstance(state_dict, dict) and len(state_dict) == 0:
+                    print(f"  ⚠️  WARNING: 'model' key exists but is empty!")
+            else:
+                # Check if checkpoint is directly a state dict (HuggingFace format)
+                # Filter out non-tensor keys (like epoch, step, etc.)
+                tensor_keys = {k: v for k, v in checkpoint.items() if isinstance(v, torch.Tensor)}
+                non_tensor_keys = {k: v for k, v in checkpoint.items() if not isinstance(v, torch.Tensor)}
+                
+                if tensor_keys:
+                    state_dict = tensor_keys
+                    print(f"  [DEBUG] Checkpoint is state dict format with {len(state_dict)} parameters")
+                    if non_tensor_keys:
+                        print(f"  [DEBUG] Non-tensor keys in checkpoint: {list(non_tensor_keys.keys())}")
+                else:
+                    print(f"  ⚠️  WARNING: Checkpoint has no tensor keys! Non-tensor keys: {list(non_tensor_keys.keys())}")
+                    return None, checkpoint
+        else:
+            print(f"  ⚠️  Checkpoint is not a dictionary: {type(checkpoint)}")
+            return None, None
+        
+        return state_dict, checkpoint
+    except Exception as e:
+        print(f"  ⚠️  Failed to load checkpoint state dict for comparison: {e}")
+        import traceback
+        print(f"  [DEBUG] Traceback: {traceback.format_exc()}")
+        return None, None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test evaluation on Speech-to-Text model")
     parser.add_argument(
         "--checkpoint",
         type=str,
-        default="output/checkpoints/checkpoint-1834",
+        default="output/checkpoints/checkpoint-4311",
         help="Path to local PyTorch checkpoint (.bin/.pt/.safetensors)",
     )
 
-    parser.add_argument("--test_csv", type=str, default="Test_S2T_Bahnar/oneway_test.csv", help="Path to test CSV")
+    parser.add_argument("--test_csv", type=str, default="Test_S2T_Bahnar/test_500.csv", help="Path to test CSV")
     parser.add_argument("--audio_col", type=str, default="Audio_path", help="Column name for audio files")
     parser.add_argument("--beam_size", type=int, default=5, help="Beam size for beam search")
-    parser.add_argument("--max_samples", type=int, default=4, help="Maximum samples to evaluate (None for all)")
-    parser.add_argument("--batch_size", type=int, default=2, help="Batch size (typically 1 for beam search)")
+    parser.add_argument("--max_samples", type=int, default=500, help="Maximum samples to evaluate (None for all)")
+    parser.add_argument("--batch_size", type=int, default=8, help="Batch size (typically 1 for beam search)")
     args = parser.parse_args()
     
     # Load config
-    config = TrainingConfig()
+    config = TrainingConfig(
+        use_kd=False,
+        use_token_kd=False,
+        use_encoder_kd=False
+    )
     
 
     if args.checkpoint is not None:
@@ -396,102 +449,78 @@ def main():
         
         print(f"Loading model from checkpoint: {checkpoint_path}")
         
+        def _ensure_torch_checkpoint(path: str) -> str:
+            """Convert DCP shards to pytorch_model.bin if needed."""
+            if os.path.isfile(path):
+                return path
+            if os.path.isdir(path):
+                candidate = os.path.join(path, "pytorch_model.bin")
+                if os.path.isfile(candidate):
+                    return candidate
+                metadata_file = os.path.join(path, ".metadata")
+                has_dcp = os.path.isfile(metadata_file) or any(
+                    entry.startswith("__") and entry.endswith(".distcp")
+                    for entry in os.listdir(path)
+                    if os.path.isdir(os.path.join(path, entry))
+                )
+                if has_dcp:
+                    print("  Detected DCP checkpoint; converting to pytorch_model.bin ...")
+                    try:
+                        dcp_to_torch_save(path, candidate)
+                        print(f"  ✓ Materialized Torch checkpoint at {candidate}")
+                        return candidate
+                    except Exception as exc:
+                        print(f"  ❌ Failed to convert DCP checkpoint: {exc}")
+            return path
+        
         # First, load base model from pretrained weights
         print("  Step 1: Loading base model from pretrained weights...")
         model, model_config, _ = load_pretrained_model(config)
         
-        # Then, load checkpoint state dict
-        print("  Step 2: Loading checkpoint state dict...")
-        # Determine checkpoint file path
-        if os.path.isdir(checkpoint_path):
-            checkpoint_file = os.path.join(checkpoint_path, "pytorch_model.bin")
-        else:
-            checkpoint_file = checkpoint_path
+        # Save model state dict before loading checkpoint
+        model_state_dict_before = {k: v.clone().cpu() for k, v in model.state_dict().items()}
         
-        if not os.path.exists(checkpoint_file):
-            print(f"Checkpoint file not found: {checkpoint_file}")
+        # Then, load checkpoint state dict via the new helper
+        checkpoint_path = _ensure_torch_checkpoint(checkpoint_path)
         
-        else:
-            # Load checkpoint
-            checkpoint = torch.load(checkpoint_file, map_location="cpu")
-            
-            # Extract model state dict (checkpoint may be wrapped in "model" key)
-            if "model" in checkpoint:
-                state_dict_full = checkpoint["model"]
-                print(f"  ✓ Found checkpoint with 'model' key wrapper ({len(state_dict_full)} parameters)")
-            else:
-                # Assume checkpoint is direct state dict (HuggingFace format)
-                state_dict_full = checkpoint
-                print(f"  ✓ Found checkpoint in HuggingFace format ({len(state_dict_full)} parameters)")
-            
-            # Filter to only load speech_encoder keys (for Stage A checkpoints)
-            # This ensures text_decoder and lm_head keep their pretrained weights
-            state_dict = {k: v for k, v in state_dict_full.items() if k.startswith("speech_encoder.")}
-            
-            if len(state_dict) < len(state_dict_full):
-                removed_count = len(state_dict_full) - len(state_dict)
-                print(f"  ℹ️  Filtered checkpoint: Only loading speech_encoder keys ({len(state_dict)} keys)")
-                print(f"  ℹ️  Excluded {removed_count} keys (text_decoder, lm_head, etc.) - will keep pretrained weights")
-            else:
-                print(f"  ℹ️  Loading all {len(state_dict)} keys from checkpoint")
-            
-            # Get model state dict BEFORE loading checkpoint (for comparison)
-            print("\n  Step 2.1: Capturing model state BEFORE loading checkpoint...")
-            model_state_dict_before = {k: v.clone() if isinstance(v, torch.Tensor) else v 
-                                      for k, v in model.state_dict().items()}
-            
-            # Load state dict into model (only speech_encoder keys)
-            print("  Step 2.2: Loading checkpoint state dict into model (speech_encoder only)...")
-            missing_keys, unexpected_keys = model.load_state_dict(state_dict, strict=False)
-            
-            if missing_keys:
-                # Filter out expected missing keys (text_decoder, lm_head)
-                expected_missing = [k for k in missing_keys if k.startswith("text_decoder.") or k.startswith("lm_head.")]
-                unexpected_missing = [k for k in missing_keys if k not in expected_missing]
-                
-                if expected_missing:
-                    print(f"  ✓ Expected missing keys: {len(expected_missing)} (text_decoder, lm_head - will keep pretrained weights)")
-                
-                if unexpected_missing:
-                    print(f"  ⚠️  {len(unexpected_missing)} unexpected missing keys (not text_decoder/lm_head):")
-                    for key in list(unexpected_missing)[:5]:
-                        print(f"      - {key}")
-                    if len(unexpected_missing) > 5:
-                        print(f"      ... and {len(unexpected_missing) - 5} more")
-            
-            if unexpected_keys:
-                print(f"  ⚠️  {len(unexpected_keys)} unexpected keys in checkpoint (will be ignored)")
-                for key in list(unexpected_keys)[:5]:
-                    print(f"      - {key}")
-                if len(unexpected_keys) > 5:
-                    print(f"      ... and {len(unexpected_keys) - 5} more")
-            
-            # Check if speech_encoder keys were loaded successfully
-            speech_encoder_keys_loaded = [k for k in state_dict.keys() if k.startswith("speech_encoder.")]
-            if speech_encoder_keys_loaded:
-                print(f"  ✓ Successfully loaded {len(speech_encoder_keys_loaded)} speech_encoder keys from checkpoint")
-            
-            # Get model state dict AFTER loading checkpoint (for comparison)
-            print("  Step 2.3: Capturing model state AFTER loading checkpoint...")
-            model_state_dict_after = {k: v.clone() if isinstance(v, torch.Tensor) else v 
-                                     for k, v in model.state_dict().items()}
-            
-            # Show checkpoint metadata if available
-            if isinstance(checkpoint, dict) and "step" in checkpoint:
-                print(f"  Checkpoint info: step={checkpoint.get('step', '?')}, "
-                    f"epoch={checkpoint.get('epoch', '?')}, stage={checkpoint.get('stage', '?')}")
-            
-            # Print state dict summary (use full checkpoint state dict for analysis)
-            print("\n  Step 3: Analyzing checkpoint state dict...")
-            print_state_dict_summary(state_dict_full, model_state_dict_before)
-            
-            # Compare model parameters before and after loading checkpoint
-            print("\n  Step 4: Comparing model parameters before and after loading checkpoint...")
-            compare_model_params_before_after(
-                model_state_dict_before, 
-                model_state_dict_after, 
-                checkpoint_state_dict=state_dict  # Only speech_encoder keys that were actually loaded
+        print("  Step 2: Loading checkpoint using checkpoint_utils.load_checkpoint...")
+        checkpoint_metadata = None
+        try:
+            checkpoint_metadata = load_checkpoint(
+                checkpoint_path=checkpoint_path,
+                model=model,
+                strict=True,
             )
+        except FileNotFoundError:
+            print(f"  ❌ Checkpoint not found at {checkpoint_path}; continuing with pretrained weights.")
+        except Exception as exc:
+            print(f"  ❌ Failed to load checkpoint via new loader: {exc}")
+            raise
+        
+        if checkpoint_metadata is not None:
+            print(
+                "  ✓ Checkpoint metadata: "
+                f"epoch={checkpoint_metadata.get('epoch', '?')}, "
+                f"step={checkpoint_metadata.get('step', '?')}, "
+                f"stage={checkpoint_metadata.get('stage', '?')}"
+            )
+        
+        # Save model state dict after loading checkpoint (this IS the checkpoint state dict)
+        model_state_dict_after = {k: v.clone().cpu() for k, v in model.state_dict().items()}
+        
+        # Use model state dict after loading as the checkpoint state dict for comparison
+        # This ensures we're comparing what was actually loaded into the model
+        checkpoint_state_dict = model_state_dict_after
+        
+        # Print checkpoint state dict summary
+        print_state_dict_summary(checkpoint_state_dict, model_state_dict=model_state_dict_before)
+        
+        # Compare model parameters before and after loading checkpoint
+        compare_model_params_before_after(
+            model_state_dict_before=model_state_dict_before,
+            model_state_dict_after=model_state_dict_after,
+            checkpoint_state_dict=checkpoint_state_dict,
+        )
         
     else:
         print(f"Loading model from HuggingFace")
@@ -542,11 +571,86 @@ def main():
     )
     
     print("\n" + "="*70)
-    print("EVALUATION RESULTS")
+    print("EVALUATION RESULTS (Average across all samples)")
     print("="*70)
+    if args.max_samples:
+        print(f"Evaluated {args.max_samples} samples")
     for metric, score in bleu_scores.items():
-        print(f"{metric.upper()}: {score*100:.2f}")
+        print(f"{metric.upper()}: {score*100:.2f}%")
     print("="*70)
+    
+    # Save results to file
+    try:
+        import datetime
+        from pathlib import Path
+        
+        # Create output directory
+        output_dir = Path("output/evaluation_results")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Extract checkpoint name for filename
+        checkpoint_name = "pretrained"
+        if args.checkpoint:
+            checkpoint_name = os.path.basename(args.checkpoint.rstrip('/'))
+            if not checkpoint_name:
+                checkpoint_name = os.path.basename(os.path.dirname(args.checkpoint.rstrip('/')))
+        
+        # Extract test dataset name
+        test_dataset_name = os.path.splitext(os.path.basename(args.test_csv))[0]
+        
+        # Create timestamp
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        
+        # Save JSON results
+        results_json = {
+            "timestamp": timestamp,
+            "checkpoint": args.checkpoint if args.checkpoint else "pretrained",
+            "checkpoint_name": checkpoint_name,
+            "test_csv": args.test_csv,
+            "test_dataset_name": test_dataset_name,
+            "beam_size": args.beam_size,
+            "batch_size": args.batch_size,
+            "max_samples": args.max_samples,
+            "total_samples": args.max_samples if args.max_samples else "all",
+            "metrics": {metric: float(score) for metric, score in bleu_scores.items()},
+            "metrics_percent": {metric: float(score * 100) for metric, score in bleu_scores.items()}
+        }
+        
+        json_filename = output_dir / f"results_{checkpoint_name}_{test_dataset_name}_{timestamp}.json"
+        with open(json_filename, 'w', encoding='utf-8') as f:
+            json.dump(results_json, f, indent=2, ensure_ascii=False)
+        print(f"\n✓ Results saved to: {json_filename}")
+        
+        # Save CSV summary (append mode for easy comparison)
+        csv_filename = output_dir / "evaluation_summary.csv"
+        csv_exists = csv_filename.exists()
+        
+        with open(csv_filename, 'a', encoding='utf-8', newline='') as f:
+            writer = csv.writer(f)
+            if not csv_exists:
+                # Write header
+                header = ["timestamp", "checkpoint", "test_dataset", "beam_size", "batch_size", "max_samples"]
+                header.extend([f"{metric}_score" for metric in bleu_scores.keys()])
+                writer.writerow(header)
+            
+            # Write row
+            row = [
+                timestamp,
+                checkpoint_name,
+                test_dataset_name,
+                args.beam_size,
+                args.batch_size,
+                args.max_samples if args.max_samples else "all"
+            ]
+            row.extend([float(score) for score in bleu_scores.values()])
+            writer.writerow(row)
+        
+        print(f"✓ Summary appended to: {csv_filename}")
+        
+    except Exception as e:
+        print(f"⚠️  Warning: Failed to save results to file: {e}")
+        import traceback
+        traceback.print_exc()
 
 
 if __name__ == "__main__":

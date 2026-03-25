@@ -1,0 +1,124 @@
+# Training configuration for custom S2TT training
+
+# Model
+model:
+  name: "omniASR_LLM_300M_v2"  # Model card name or path to checkpoint
+  load_from_checkpoint: null    # Path to checkpoint to resume from (null = load from card)
+
+# Data
+data:
+  # Dataset paths (CSV format)
+  train_manifest: "/home/uet/cuongdam/S2T/Bahnar_audio_flac/final_audio_labels_merged_combined.csv"
+  valid_manifest: "/home/uet/cuongdam/S2T/Test_S2T_Bahnar/test_500.csv"
+  tokenizer_name: "omniASR_tokenizer_written_v2"
+  
+  # Column names in CSV
+  columns:
+    audio: "Audio_path"           # Column containing audio file paths
+    target_text: "Tiếng Việt"     # Column containing target text (Vietnamese)
+    source_text: "Tiếng BaNa"     # Column containing source text (Bahnar, optional)
+  
+  # Audio prefix path (prepended to audio paths in CSV)
+  # Leave null to use CSV directory as prefix
+  audio_prefix: null
+  
+  # Audio processing
+  sample_rate: 16_000
+  normalize_audio: true
+  min_audio_len: 16_000      # 1s
+  max_audio_len: 720_000     # 45s
+  max_audio_seconds: null   # Filter by duration (seconds)
+  
+  # Batching
+  batch_size: 4              # Per GPU
+  num_workers: 4
+  shuffle: true
+  use_cache: false           # Cache processed samples in memory
+  
+# Training
+training:
+  num_epochs: 6.0              # Number of epochs to train
+  max_steps: null             # If set, overrides num_epochs
+  gradient_accumulation_steps: 8
+  max_grad_norm: 1.0
+  
+  # Encoder freezing
+  freeze_encoder: true        # Freeze encoder (wav2vec2) initially
+  freeze_encoder_steps: 400      # Unfreeze encoder after N steps (0 = frozen forever if freeze_encoder=true)
+  
+  # torch.compile (PyTorch 2.0+)
+  compile: true              # Enable torch.compile for faster training
+  compile_mode: "default"     # "default", "reduce-overhead", "max-autotune"
+  fullgraph: false
+  dynamic: true
+  backend: "inductor"
+  
+  # Activation checkpointing (saves VRAM, slightly slower)
+  activation_checkpointing: true
+  
+  # Optimizer
+  optimizer:
+    type: "adamw"
+    lr: 5.0e-5
+    betas: [0.9, 0.98]
+    eps: 1.0e-8
+    weight_decay: 0.0
+  
+  # LR Scheduler
+  lr_scheduler:
+    type: "cosine_with_warmup"
+    warmup_ratio: 0.1          # Warmup as fraction of total training steps (10%)
+    num_training_steps: null   # Auto-computed from num_epochs or max_steps
+    min_lr_ratio: 0.05
+  
+  # Mixed precision
+  mixed_precision: "bf16"      # bf16, fp16, or null
+  
+  # Checkpointing
+  checkpoint_dir: "/home/uet/cuongdam/S2T/w2v_llama_custom/checkpoints"
+  save_every_n_steps: null
+  save_every_n_epochs: 1    # Save checkpoint every N epochs (null to disable)
+  keep_last_n_checkpoints: 2
+  save_best_n_checkpoints: 2   # By validation BLEU
+  save_model_only: true       # If true, only save model weights (smaller files, cannot resume training)
+  
+  # Validation
+  validate_every_n_steps: 400
+  validate_after_n_steps: 0
+  
+  # Logging
+  log_every_n_steps: 10
+  wandb:
+    enabled: true
+    project: "s2tt-bahnar-custom"
+    entity: null
+    run_name: null
+  tensorboard:
+    enabled: false
+    log_dir: "/home/uet/cuongdam/S2T/w2v_llama_custom/runs"
+
+# FSDP (distributed training)
+fsdp:
+  enabled: false               # Set true for multi-GPU
+  sharding_strategy: "FULL_SHARD"  # FULL_SHARD, SHARD_GRAD_OP, NO_SHARD
+  mixed_precision: true        # Use mixed precision in FSDP
+  cpu_offload: false
+  backward_prefetch: "BACKWARD_PRE"
+  forward_prefetch: false
+  auto_wrap_policy: "transformer_layer"  # transformer_layer, size_based, or null
+  min_num_params: 1e8          # For size_based policy
+  
+# Evaluation (beam search)
+evaluation:
+  eval_batch_size: 1  # null = use data.batch_size
+  beam_size: 1
+  max_generation_length: null
+  length_norm: true  # Apply length normalization to hypothesis score
+  compression_window: 100  # Early-stop when last N tokens compress too well (repetition)
+  compression_threshold: 4.0
+  compile: true          # torch.compile for faster inference
+  compile_mode: "default"
+
+# System
+system:
+  seed: 42

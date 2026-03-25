@@ -1,46 +1,34 @@
 """
 Evaluation module for Speech-to-Text model
-Supports BLEU-1 to BLEU-4 with beam search decoding
+Supports BLEU-1 to BLEU-4 with beam search decoding.
+Fixed for FSDP/Distributed training to prevent deadlock.
 """
 
 import os
 import sys
 import logging
 import copy
+import traceback
 from typing import Dict, List, Optional
 from tqdm import tqdm
+from contextlib import nullcontext
 
 import torch
 import pandas as pd
 from torch.utils.data import DataLoader
+import torch.distributed as dist
+from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
+from torch.distributed.fsdp import FullyShardedDataParallel
 
 from datasets import ViBaSpeechToTextDataset, DataCollatorSpeechToText
 from transformers import AutoProcessor, SeamlessM4TFeatureExtractor, GenerationConfig
-
-try:
-    from nltk.translate.bleu_score import sentence_bleu, SmoothingFunction
-    import nltk
-    NLTK_AVAILABLE = True
-    # Download required NLTK data
-    try:
-        nltk.data.find('tokenizers/punkt')
-    except LookupError:
-        nltk.download('punkt', quiet=True)
-except ImportError:
-    NLTK_AVAILABLE = False
-    print("Warning: NLTK not available. Install with: pip install nltk")
+import sacrebleu
 
 
 class Evaluator:
     """
     Evaluator for Speech-to-Text model with BLEU metrics.
-    
-    Args:
-        model: The model to evaluate
-        processor: Text processor
-        feature_extractor: Audio feature extractor
-        config: Training configuration
-        rank: Process rank
+    Safe for Distributed Data Parallel (DDP) and Fully Sharded Data Parallel (FSDP).
     """
     
     def __init__(
@@ -57,127 +45,26 @@ class Evaluator:
         self.config = config
         self.rank = rank
         
-        # Load generation config from local model path
-        local_model_path = getattr(config, 'model_name_or_path', 'hf_models/X-Text-seamless-m4t-v2-large')
+        self._setup_generation_config()
+
+    def _setup_generation_config(self):
+        """Helper to setup and patch generation config."""
+        local_model_path = getattr(self.config, 'model_name_or_path', 'hf_models/X-Text-seamless-m4t-v2-large')
         
         try:
             self.generation_config = GenerationConfig.from_pretrained(local_model_path)
-            print(f"✓ Loaded generation config from {local_model_path}")
+            if self.rank == 0: print(f"✓ Loaded generation config from {local_model_path}")
         except Exception as e:
-            print(f"Warning: Failed to load generation config from {local_model_path}: {e}")
-            # Fallback to HuggingFace
+            if self.rank == 0: print(f"Warning: Failed to load generation config from {local_model_path}: {e}")
             try:
                 self.generation_config = GenerationConfig.from_pretrained("facebook/seamless-m4t-v2-large")
-                print("✓ Loaded generation config from HuggingFace")
-            except Exception as e2:
-                print(f"Warning: Failed to load from HuggingFace: {e2}, using defaults")
+                if self.rank == 0: print("✓ Loaded generation config from HuggingFace")
+            except Exception:
                 self.generation_config = GenerationConfig()
-        
-        # Update with our defaults
-        self.generation_config.max_length = 512
-        self.generation_config.decoder_start_token_id = int(3)  # Ensure int type
-        
-        # Check and log language mapping
-        if hasattr(self.generation_config, 'text_decoder_lang_to_code_id'):
-            vie_code = self.generation_config.text_decoder_lang_to_code_id.get('vie', None)
-            # Ensure all values are int
-            if isinstance(self.generation_config.text_decoder_lang_to_code_id, dict):
-                self.generation_config.text_decoder_lang_to_code_id = {
-                    k: int(v) if v is not None else v 
-                    for k, v in self.generation_config.text_decoder_lang_to_code_id.items()
-                }
-            print(f"✓ text_decoder_lang_to_code_id found: vie -> {vie_code}")
-        else:
-            # Add language mapping if not present
-            self.generation_config.text_decoder_lang_to_code_id = {
-                "vie": 256094,  # vie_Latn language token
-            }
-            print("Added text_decoder_lang_to_code_id to generation config")
-        
-        # Always assign our generation config to model to ensure it has text_decoder_lang_to_code_id
-        # This ensures consistency and that the model always has the required attributes
+    
+        # Bind config to model
         self.model.generation_config = self.generation_config
-        print("✓ Assigned generation_config to model (ensures text_decoder_lang_to_code_id is present)")
 
-        # Check if embedding and lm_head weights are tied (identical)
-        print("[DEBUG] About to check embedding/lm_head weights...")
-        self._check_embedding_lm_head_tied()
-        print("[DEBUG] Finished checking embedding/lm_head weights")
-        
-        if not NLTK_AVAILABLE:
-            print("Warning: NLTK not available, BLEU scores will not be computed")
-    
-    def _check_embedding_lm_head_tied(self):
-        """Check if embedding and lm_head weights are identical (tied)"""
-        print("\n[CHECK] Checking if embedding and lm_head weights are tied...")
-        try:
-            # Get embedding weights
-            if not hasattr(self.model, 'text_decoder'):
-                print("[CHECK] Warning: Model does not have text_decoder attribute")
-                return
-            
-            if not hasattr(self.model.text_decoder, 'embed_tokens'):
-                print("[CHECK] Warning: text_decoder does not have embed_tokens attribute")
-                return
-            
-            embed_tokens = self.model.text_decoder.embed_tokens
-            print(f"[CHECK] Found embed_tokens: {type(embed_tokens)}")
-            
-            # Handle SeamlessM4Tv2ScaledWordEmbedding which wraps the actual embedding
-            if hasattr(embed_tokens, 'weight'):
-                embed_weight = embed_tokens.weight
-                print(f"[CHECK] Found embedding weight: shape={embed_weight.shape}, dtype={embed_weight.dtype}")
-            elif hasattr(embed_tokens, 'embed_tokens') and hasattr(embed_tokens.embed_tokens, 'weight'):
-                embed_weight = embed_tokens.embed_tokens.weight
-                print(f"[CHECK] Found embedding weight (nested): shape={embed_weight.shape}, dtype={embed_weight.dtype}")
-            else:
-                print("[CHECK] Warning: Could not find embedding weights")
-                print(f"[CHECK] embed_tokens attributes: {dir(embed_tokens)}")
-                return
-            
-            # Get lm_head weights
-            if not hasattr(self.model, 'lm_head'):
-                print("[CHECK] Warning: Model does not have lm_head attribute")
-                return
-            
-            lm_head_weight = self.model.lm_head.weight
-            print(f"[CHECK] Found lm_head weight: shape={lm_head_weight.shape}, dtype={lm_head_weight.dtype}")
-            
-            # Check if they are the same object (tied weights)
-            if embed_weight is lm_head_weight:
-                print("[CHECK] ✓ Embedding and lm_head weights are TIED (same object reference)")
-                print(f"[CHECK]   Same object ID: {id(embed_weight)} == {id(lm_head_weight)}")
-                return
-            
-            print(f"[CHECK] Different object IDs: {id(embed_weight)} != {id(lm_head_weight)}")
-            
-            # Check if they have the same shape
-            if embed_weight.shape != lm_head_weight.shape:
-                print(f"[CHECK] ✗ Shape mismatch: Embedding {embed_weight.shape} != lm_head {lm_head_weight.shape}")
-                return
-            
-            # Check if values are identical
-            print("[CHECK] Comparing weight values...")
-            if torch.equal(embed_weight, lm_head_weight):
-                print("[CHECK] ✓ Embedding and lm_head weights are IDENTICAL (same values, different objects)")
-            else:
-                # Calculate difference
-                print("[CHECK] Calculating differences...")
-                diff = torch.abs(embed_weight - lm_head_weight)
-                max_diff = torch.max(diff).item()
-                mean_diff = torch.mean(diff).item()
-                print(f"[CHECK] ✗ Embedding and lm_head weights are DIFFERENT")
-                print(f"[CHECK]   Max difference: {max_diff:.6f}")
-                print(f"[CHECK]   Mean difference: {mean_diff:.6f}")
-                print(f"[CHECK]   Embedding shape: {embed_weight.shape}")
-                print(f"[CHECK]   LM head shape: {lm_head_weight.shape}")
-                
-        except Exception as e:
-            print(f"[CHECK] Error checking embedding/lm_head weights: {e}")
-            import traceback
-            traceback.print_exc()
-        print("[CHECK] Finished checking embedding/lm_head weights\n")
-    
     def evaluate(
         self,
         eval_dataset_path: str,
@@ -192,31 +79,15 @@ class Evaluator:
     ) -> Dict[str, float]:
         """
         Run evaluation on a dataset.
-        
-        Args:
-            eval_dataset_path: Path to evaluation CSV file
-            audio_col: Column name for audio paths
-            vi_col: Column name for Vietnamese reference text
-            en_col: Column name for English text
-            batch_size: Batch size for evaluation (typically 1 for beam search)
-            beam_size: Beam size for beam search decoding
-            max_samples: Maximum number of samples to evaluate (None for all)
-            stage: Current training stage
-            global_step: Current global step
-            
-        Returns:
-            Dictionary with BLEU-1 to BLEU-4 scores
+        Handles FSDP logic correctly to avoid deadlocks.
         """
-        if self.rank != 0:
-            return {}  # Only evaluate on rank 0
-        
-        print(f"\n{'='*70}")
-        print(f"EVALUATION - Stage {stage}, Step {global_step}")
-        print(f"{'='*70}")
-        print(f"Dataset: {eval_dataset_path}")
-        print(f"Beam size: {beam_size}")
-        
-        # Create evaluation dataset
+        # 1. Log start
+        if self.rank == 0:
+            print(f"\n{'='*70}")
+            print(f"EVALUATION - Stage {stage}, Step {global_step}")
+            print(f"Dataset: {eval_dataset_path} | Beam size: {beam_size}")
+            print(f"{'='*70}")
+
         eval_dataset = ViBaSpeechToTextDataset(
             excel_path=eval_dataset_path,
             audio_col=audio_col,
@@ -224,244 +95,293 @@ class Evaluator:
             eng_col=eng_col,
             target_sr=16000,
             mono=True,
-            augment_fn=None,
+            use_augmentation=False,
             use_cache=False,
             processor=self.processor,
-            max_audio_length=getattr(self.config, 'max_audio_length', None),
+            max_audio_length=None,
             max_text_length=getattr(self.config, 'max_text_length', None),
         )
         
-        # Limit samples if requested
         if max_samples is not None and max_samples < len(eval_dataset):
-            print(f"Limiting evaluation to {max_samples} samples")
             eval_dataset.df = eval_dataset.df.head(max_samples)
-        
-        # Create dataloader
+            if self.rank == 0: print(f"Limiting evaluation to {max_samples} samples")
+
         data_collator = DataCollatorSpeechToText(
             feature_extractor=self.feature_extractor,
             processor=self.processor,
             padding=True,
             pad_to_multiple_of=8,
             target_language="vie",
-            pivot_language="eng"
+            pivot_language="eng",
+            config=self.config,
         )
-
-        label_ignore_index = getattr(data_collator, "ignore_index", -100)
         
         eval_dataloader = DataLoader(
             eval_dataset,
             batch_size=batch_size,
             shuffle=False,
             collate_fn=data_collator,
-            num_workers=0,  # Single process for evaluation
+            num_workers=os.cpu_count() or 4,
             pin_memory=True,
+            prefetch_factor=os.cpu_count() or 4,
         )
+
+        # 3. FSDP Context Setup
+        is_fsdp = isinstance(self.model, (FSDP, FullyShardedDataParallel))
         
-        # Set model to eval mode
-        self.model.eval()
-        
+        # IMPORTANT: This context must be entered by ALL ranks to prevent deadlock
+        if is_fsdp:
+            # recurse=True: recursively summon all modules
+            # writeback=False: do not update the sharded params (read-only for eval)
+            eval_context = FullyShardedDataParallel.summon_full_params(
+                self.model, recurse=True, writeback=False
+            )
+        else:
+            eval_context = nullcontext()
+
         predictions = []
         references = []
-        
-        print(f"Evaluating {len(eval_dataset)} samples...")
-        
-        with torch.no_grad():
-            for batch in tqdm(eval_dataloader, desc="Evaluating", disable=self.rank != 0):
-                # Move batch to device
-                audio_features = batch["audio_input_features"].cuda()
-                audio_attention_mask = batch.get("audio_attention_mask")
-                if audio_attention_mask is not None:
-                    audio_attention_mask = audio_attention_mask.cuda()
+        bleu_scores = {}
+
+        # 4. Critical Section: Evaluation Loop inside FSDP Context
+        with eval_context:
+            # Sync check
+            if is_fsdp and self.rank == 0:
+                print("[Rank 0] Model weights summoned successfully. Starting generation loop.")
+
+            # Only Rank 0 performs the generation to keep things simple
+            if self.rank == 0:
+                self.model.eval()
                 
-                # Get reference texts (handle batch_size > 1)
-                raw_vie_batch = batch["raw_vie"]
-                if not isinstance(raw_vie_batch, list):
-                    raw_vie_batch = [raw_vie_batch]
-                
-                labels_batch = batch.get("labels")
-                if labels_batch is not None:
-                    labels_batch = labels_batch.cpu()
+                with torch.no_grad():
+                    for batch in tqdm(eval_dataloader, desc="Evaluating"):
+                        # Move to GPU
+                        audio_features = batch["audio_input_features"].cuda()
+                        audio_attention_mask = batch.get("audio_attention_mask")
+                        if audio_attention_mask is not None:
+                            audio_attention_mask = audio_attention_mask.cuda()
 
-                # Process each sample in batch
-                batch_size_actual = audio_features.shape[0]
-                print(f"[EVAL] Processing batch with {batch_size_actual} samples")
+                        # Handle References
+                        raw_vie_batch = batch["raw_vie"]
+                        if not isinstance(raw_vie_batch, list): raw_vie_batch = [raw_vie_batch]
+                        references.extend(raw_vie_batch)
 
-                for i in range(batch_size_actual):
-                    print(f"[EVAL] Processing sample {i}/{batch_size_actual}")
+                        # Generation Arguments
+                        generation_kwargs = {
+                            "input_features": audio_features,
+                            "attention_mask": audio_attention_mask,
+                            "tgt_lang": "vie",
+                            "num_beams": beam_size,
+                            "generation_config": self.generation_config,
+                            "output_scores": True,
+                            "return_dict_in_generate": True,
+                        }
 
-                    # Get reference text for this sample
-                    ref_text = raw_vie_batch[i] if i < len(raw_vie_batch) else ""
-                    references.append(ref_text)
-                    print(f"[EVAL] Reference text length: {len(ref_text)}")
+                        try:
+                            # Run generation
+                            generation_output = self.model.generate(**generation_kwargs)
+                            
+                            # Extract generated_ids from output
+                            if hasattr(generation_output, 'sequences'):
+                                generated_ids = generation_output.sequences
+                                scores = generation_output.scores  # List of tensors, one per step
+                            else:
+                                # Fallback for old format
+                                generated_ids = generation_output
+                                scores = None
+                            
+                            # Decode
+                            if generated_ids.dim() == 2:
+                                decoded = self.processor.batch_decode(generated_ids, skip_special_tokens=True)
+                                predictions.extend(decoded)
+                                predicted_text_sample = decoded[0] if len(decoded) > 0 else ""
+                            else:
+                                decoded = self.processor.decode(generated_ids, skip_special_tokens=True)
+                                predictions.append(decoded)
+                                predicted_text_sample = decoded
+                            
+                            # Print token predictions and probabilities for first 3 tokens
+                            if scores is not None and len(scores) > 0:
+                                print(f"\n{'='*70}")
+                                print(f"TOKEN PREDICTIONS - Sample {len(predictions)}")
+                                print(f"{'='*70}")
 
-                    # Retrieve reference token IDs directly from batch labels
-                    ref_token_ids = []
-                    if labels_batch is not None and i < labels_batch.size(0):
-                        ref_token_ids = labels_batch[i].tolist()
-                        if label_ignore_index is not None:
-                            ref_token_ids = [tok for tok in ref_token_ids if tok != label_ignore_index]
-
-                    print(f"[EVAL] BEFORE EVALUATION - Sample {i}:")
-                    print(f"  Reference token_ids: {ref_token_ids}")
-                    print(f"  Reference text: {ref_text}")
-
-                    # Generate using model.generate() with beam search
-                    try:
-                        # Extract single sample from batch
-                        audio_feat_single = audio_features[i:i+1]
-                        audio_mask_single = audio_attention_mask[i:i+1] if audio_attention_mask is not None else None
-                        
-                        print(f"[EVAL] About to call model.generate()")
-                        print(f"[EVAL] audio_feat_single.shape = {audio_feat_single.shape}")
-                        
-                        # Use model.generate() with beam search
-                        # Parameters can be passed directly via kwargs (will override generation_config)
-                        # Reference: test_transformers_inference_dataloader.py and speech2text_model_v2.py
-                        generated_ids = self.model.generate(
-                            input_features=audio_feat_single,
-                            attention_mask=audio_mask_single,
-                            tgt_lang="vie",  # Target language: Vietnamese (required for SeamlessM4Tv2)
-                            num_beams=beam_size,  # Beam size for beam search
-                            max_length=512,  # Maximum generation length
-                            generation_config=self.generation_config,  # Base generation config
-                        )
-                        
-                        print(f"[EVAL] Generation succeeded, generated_ids.shape = {generated_ids.shape}")
-                        
-                        # Decode prediction
-                        # generated_ids shape: (batch_size, seq_len) - take first (and only) batch item
-                        if generated_ids.dim() == 2:
-                            pred_text = self.processor.decode(generated_ids[0], skip_special_tokens=True)
-                            pred_token_ids = generated_ids[0].tolist()
-                        else:
-                            pred_text = self.processor.decode(generated_ids, skip_special_tokens=True)
-                            pred_token_ids = generated_ids.tolist()
-                        
-                        # Print prediction after evaluation
-                        print(f"[EVAL] AFTER EVALUATION - Sample {i}:")
-                        print(f"  Prediction token_ids: {pred_token_ids}")
-                        print(f"  Prediction text: {pred_text}")
-                        
-                        predictions.append(pred_text)
-                        
-                    except Exception as e:
-                        import traceback
-                        error_trace = traceback.format_exc()
-                        print(f"Warning: Generation failed for sample {i}: {e}")
-                        print(f"[EVAL] Full traceback for sample {i}:")
-                        print(error_trace)
-                        predictions.append("")
-        
-        # Calculate BLEU scores
-        bleu_scores = self._calculate_bleu_scores(predictions, references)
-        
-        # Log results
-        self._log_evaluation_results(bleu_scores, stage, global_step)
-        
-        # Save predictions to file
-        self._save_predictions(predictions, references, eval_dataset_path, stage, global_step)
-        
-        # Set model back to train mode
-        self.model.train()
-        
-        return bleu_scores
-    
-    
-    def _calculate_bleu_scores(
-        self,
-        predictions: List[str],
-        references: List[str],
-    ) -> Dict[str, float]:
-        """
-        Calculate BLEU-1 to BLEU-4 scores.
-        
-        Args:
-            predictions: List of predicted texts
-            references: List of reference texts
+                                # Get actual predicted tokens from generated_ids
+                                if generated_ids.dim() == 2:
+                                    actual_predicted_tokens = generated_ids[0].cpu().tolist()  # First batch, first beam
+                                else:
+                                    actual_predicted_tokens = generated_ids.cpu().tolist()
+                                
+                                # Process first 3 tokens (or fewer if available)
+                                num_tokens_to_show = min(3, len(scores), len(actual_predicted_tokens))
+                                
+                                for step_idx in range(num_tokens_to_show):
+                                    step_scores = scores[step_idx]  # Shape: (batch_size * num_beams, vocab_size) for beam search
+                                    
+                                    # Get the actual predicted token from generated_ids first
+                                    # Note: step_idx+1 because step_idx=0 corresponds to the first generated token
+                                    # (generated_ids may include special tokens at the start)
+                                    if step_idx + 1 < len(actual_predicted_tokens):
+                                        predicted_token_id = actual_predicted_tokens[step_idx + 1]
+                                    else:
+                                        predicted_token_id = None
+                                    
+                                    # Handle different score shapes
+                                    if step_scores.dim() == 2:
+                                        # For beam search: (batch_size * num_beams, vocab_size)
+                                        # We need to find which beam the predicted token came from
+                                        # For now, aggregate scores across all beams by taking max probability per token
+                                        # This gives us the best probability for each token across all beams
+                                        batch_size_actual = step_scores.shape[0] // beam_size if beam_size > 1 else step_scores.shape[0]
+                                        
+                                        # Take first batch item
+                                        if batch_size_actual > 1:
+                                            # Multiple batches, take first batch
+                                            step_scores_batch = step_scores[:beam_size]  # First batch's beams
+                                        else:
+                                            step_scores_batch = step_scores  # All beams (single batch)
+                                        
+                                        # Convert to probabilities for all beams
+                                        probs_all_beams = torch.softmax(step_scores_batch, dim=-1)  # (num_beams, vocab_size)
+                                        
+                                        # Take max probability across beams for each token (best probability for each token)
+                                        probs = torch.max(probs_all_beams, dim=0)[0]  # (vocab_size,)
+                                        
+                                        # If we have predicted_token_id, try to find its probability from the beam that selected it
+                                        if predicted_token_id is not None:
+                                            # Find which beam has the highest probability for this token
+                                            token_probs_per_beam = probs_all_beams[:, predicted_token_id]  # (num_beams,)
+                                            best_beam_idx = torch.argmax(token_probs_per_beam).item()
+                                            predicted_prob = probs_all_beams[best_beam_idx, predicted_token_id].item()
+                                        else:
+                                            predicted_prob = 0.0
+                                        
+                                        # Move to CPU if needed
+                                        probs = probs.cpu()
+                                        
+                                    elif step_scores.dim() == 1:
+                                        # Already 1D (greedy decoding)
+                                        if step_scores.is_cuda:
+                                            step_scores = step_scores.cpu()
+                                        probs = torch.softmax(step_scores, dim=-1)
+                                        
+                                        if predicted_token_id is not None:
+                                            predicted_prob = probs[predicted_token_id].item()
+                                        else:
+                                            predicted_prob = 0.0
+                                    else:
+                                        # Unexpected shape, skip
+                                        print(f"  Warning: Unexpected score shape {step_scores.shape} at step {step_idx}")
+                                        continue
+                                    
+                                    # Fallback: if predicted_token_id is None, use highest probability token
+                                    if predicted_token_id is None:
+                                        top_k_temp = min(1, probs.size(-1))
+                                        top_probs_temp, top_indices_temp = torch.topk(probs, k=top_k_temp, dim=-1)
+                                        predicted_token_id = top_indices_temp[0].item()
+                                        predicted_prob = top_probs_temp[0].item()
+                                
+                                print(f"{'='*70}\n")
+                                
+                        except Exception as e:
+                            print(f"Gen Error: {e}")
+                            traceback.print_exc()
+                            # Add empty strings to keep lists aligned
+                            batch_actual_size = len(raw_vie_batch)
+                            predictions.extend([""] * batch_actual_size)
             
-        Returns:
-            Dictionary with BLEU scores
-        """
-        if not NLTK_AVAILABLE:
-            return {
-                "bleu-1": 0.0,
-                "bleu-2": 0.0,
-                "bleu-3": 0.0,
-                "bleu-4": 0.0,
-            }
-        
-        bleu_scores = {
-            "bleu-1": [],
-            "bleu-2": [],
-            "bleu-3": [],
-            "bleu-4": [],
-        }
-        
-        smoothing = SmoothingFunction().method1
-        
-        for pred, ref in zip(predictions, references):
-            # Tokenize (simple whitespace tokenization)
-            pred_tokens = pred.split()
-            ref_tokens = [ref.split()]  # BLEU expects list of references
+            else:
+                # Other ranks wait here implicitly.
+                # They must stay in this context until rank 0 is done.
+                pass
             
-            # Calculate BLEU-n for n=1,2,3,4
+            # 5. Synchronization Barrier
+            # Crucial: Ensures no rank exits the context manager (which reshards weights)
+            # until Rank 0 has finished all batches.
+            if dist.is_available() and dist.is_initialized():
+                dist.barrier()
+
+        # 6. Post-processing (Outside FSDP context)
+        self.model.train() # Return to train mode
+        
+        if self.rank == 0:
+            # Safety check for length mismatch
+            if len(predictions) != len(references):
+                print(f"Warning: Length mismatch preds={len(predictions)}, refs={len(references)}")
+                min_len = min(len(predictions), len(references))
+                predictions = predictions[:min_len]
+                references = references[:min_len]
+
+            # Calculate and Save
+            metrics = self._calculate_metrics(predictions, references)
+            self._log_evaluation_results(metrics, stage, global_step)
+            self._save_predictions(predictions, references, eval_dataset_path, stage, global_step)
+        
+        # Sync return
+        if dist.is_available() and dist.is_initialized():
+            dist.barrier()
+            
+        return metrics
+
+    def _calculate_metrics(self, predictions: List[str], references: List[str]) -> Dict[str, float]:
+        """Calculate BLEU-1 to BLEU-4 and chrF++ scores using sacrebleu."""
+        metrics = {}
+        
+        # Prepare references for sacrebleu: list of reference corpora
+        list_of_references = [references]
+        
+        # Calculate BLEU using corpus_bleu (one call instead of loop)
+        try:
+            bleu = sacrebleu.corpus_bleu(predictions, list_of_references)
+            
+            # Extract BLEU scores from precisions
+            # BLEU-4 is the main score, BLEU-1 to BLEU-4 are precisions
+            metrics['bleu'] = float(bleu.score) / 100.0  # Main BLEU-4 score
+            metrics['bleu-1'] = float(bleu.precisions[0]) / 100.0
+            metrics['bleu-2'] = float(bleu.precisions[1]) / 100.0
+            metrics['bleu-3'] = float(bleu.precisions[2]) / 100.0
+            metrics['bleu-4'] = float(bleu.precisions[3]) / 100.0
+        except Exception as e:
+            if self.rank == 0:
+                print(f"BLEU Error: {e}")
+            metrics['bleu'] = 0.0
             for n in range(1, 5):
-                weights = tuple([1.0/n] * n + [0.0] * (4-n))
-                try:
-                    score = sentence_bleu(
-                        ref_tokens,
-                        pred_tokens,
-                        weights=weights,
-                        smoothing_function=smoothing
-                    )
-                    bleu_scores[f"bleu-{n}"].append(score)
-                except:
-                    bleu_scores[f"bleu-{n}"].append(0.0)
+                metrics[f"bleu-{n}"] = 0.0
         
-        # Average scores
-        avg_bleu_scores = {
-            k: sum(v) / len(v) if len(v) > 0 else 0.0
-            for k, v in bleu_scores.items()
-        }
+        # Calculate chrF++ using sacrebleu
+        try:
+            chrf_plus = sacrebleu.corpus_chrf(predictions, list_of_references, word_order=2)
+            # chrF++ score is already in 0-100 scale, convert to 0-1 scale
+            metrics['chrf_plus'] = float(chrf_plus.score) / 100.0
+        except Exception as e:
+            if self.rank == 0:
+                print(f"chrF++ Error: {e}")
+            metrics['chrf_plus'] = 0.0
         
-        return avg_bleu_scores
-    
-    def _log_evaluation_results(
-        self,
-        bleu_scores: Dict[str, float],
-        stage: str,
-        global_step: int,
-    ):
-        """Log evaluation results"""
+        return metrics
+
+    def _log_evaluation_results(self, metrics: Dict[str, float], stage: str, step: int):
+        """Log results to console."""
         print(f"\n{'='*70}")
-        print(f"EVALUATION RESULTS - Stage {stage}, Step {global_step}")
+        print(f"EVALUATION RESULTS - Stage {stage}, Step {step}")
         print(f"{'='*70}")
-        for metric, score in bleu_scores.items():
+        for metric, score in metrics.items():
             print(f"{metric.upper()}: {score*100:.2f}")
         print(f"{'='*70}\n")
-        
-    def _save_predictions(
-        self,
-        predictions: List[str],
-        references: List[str],
-        dataset_path: str,
-        stage: str,
-        global_step: int,
-    ):
-        """Save predictions to CSV file"""
-        output_dir = os.path.join(self.config.output_dir, "predictions")
-        os.makedirs(output_dir, exist_ok=True)
-        
-        output_file = os.path.join(
-            output_dir,
-            f"predictions_stage{stage}_step{global_step}.csv"
-        )
-        
-        df = pd.DataFrame({
-            "reference": references,
-            "prediction": predictions,
-        })
-        
-        df.to_csv(output_file, index=False, encoding='utf-8')
-        print(f"Predictions saved to: {output_file}")
 
+    def _save_predictions(self, predictions: List[str], references: List[str], dataset_path: str, stage: str, step: int):
+        """Save predictions to CSV."""
+        try:
+            output_dir = os.path.join(self.config.output_dir, "predictions")
+            os.makedirs(output_dir, exist_ok=True)
+            
+            output_file = os.path.join(output_dir, f"preds_stage{stage}_step{step}.csv")
+            
+            df = pd.DataFrame({
+                "reference": references,
+                "prediction": predictions,
+            })
+            df.to_csv(output_file, index=False, encoding='utf-8')
+            print(f"Predictions saved to: {output_file}")
+        except Exception as e:
+            print(f"Error saving predictions: {e}")

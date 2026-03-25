@@ -1,0 +1,55 @@
+# ── Python cache ──────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+
+# ── Compiled / generated caches ───────────────────────────────
+unsloth_compiled_cache/
+model_cache/
+
+# ── Audio / Video files ────────────────────────────────────────
+*.flac
+*.wav
+*.mp3
+*.mp4
+*.mkv
+*.avi
+*.webm
+*.m4a
+
+# ── Audio segment directories ──────────────────────────────────
+final_dataset/
+
+# ── Raw video processing (data only, code kept) ───────────────
+Raw_videos_data/bahnar_processed_*/
+Raw_videos_data/Bahnar_yt_vtv5/
+Raw_videos_data/State_crawl_videos/
+Raw_videos_data/processing_progress.json
+
+# ── OCR results (raw text data) ───────────────────────────────
+OCR_results/OCR_*/
+OCR_results/OCR_progress/
+OCR_results/huggingface_cache/
+
+# ── Prompt output data ─────────────────────────────────────────
+Prompts_Master/prompts_output_*/
+Prompts_Translate/prompts_output_*/
+
+# ── Alignment JSON results ─────────────────────────────────────
+Align_result_json/Master_results/
+Align_result_json/Translate_results/
+
+# ── T2TT model checkpoints & text data ────────────────────────
+T2TT_bdq-vie/bahnar_viet_t2t/
+T2TT_bdq-vie/bahnarvie_text/
+
+# ── VAD/ASR result data (code .py/.sh files are kept) ─────────
+VAD_ASR_results/Master/
+VAD_ASR_results/Translate/
+
+Prompts_Master/
+Prompts_Translate/
+
+VideoSubFinder_src/
+viet_to_en_jsons/
+viet_to_en_prompts/

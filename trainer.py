@@ -21,6 +21,11 @@ from torch.amp import GradScaler
 
 logger = logging.getLogger(__name__)
 
+
+def count_valid_tokens(labels: torch.Tensor) -> int:
+    """Count non-padding tokens (tokens != -100) in labels."""
+    return (labels != -100).sum().item()
+
 import wandb
 
 
@@ -349,27 +354,55 @@ class CurriculumTrainer:
         self, ce_loss, token_kd_loss, encoder_kd_loss, 
         token_kd_alpha, encoder_kd_alpha, n_valid_tokens
     ):
-        """Compute total loss combining CE, token KD, and encoder KD"""
+        """Compute total loss combining CE, token KD, and encoder KD.
+        
+        NOTE: We do NOT divide by gradient_accumulation_steps here anymore.
+        Instead, we track total valid tokens across accumulation steps and 
+        normalize at the end. This fixes the gradient accumulation bug 
+        described at https://unsloth.ai/blog/gradient
+        
+        The CE loss from the model uses reduction='mean', which normalizes by
+        the number of valid tokens in THIS mini-batch. To get correct gradients
+        when accumulating, we need to:
+        1. Multiply back by n_valid_tokens to get sum of losses
+        2. Accumulate these sums across all mini-batches
+        3. Divide by total valid tokens at the end
+        """
         total_loss = (
             self.config.weight_ce * ce_loss +
             token_kd_alpha * token_kd_loss +
             encoder_kd_alpha * encoder_kd_loss
         )
-        # Scale loss for gradient accumulation (division before backward)
-        return total_loss / self.config.gradient_accumulation_steps
+        return total_loss
     
-    def _training_step(self, batch, stage: str, step_in_stage: int, total_steps_in_stage: int):
+    def _training_step(
+        self, batch, stage: str, step_in_stage: int, total_steps_in_stage: int,
+        total_tokens_in_ga_cycle: int = None
+    ):
         """
         Perform one training step.
         
+        Args:
+            batch: Input batch
+            stage: Current training stage
+            step_in_stage: Current step within the stage
+            total_steps_in_stage: Total steps in this stage
+            total_tokens_in_ga_cycle: Total valid tokens across all mini-batches in this
+                                      gradient accumulation cycle. Required for correct
+                                      gradient scaling.
+        
         Returns:
-            Dictionary with loss components
+            Dictionary with loss components and n_valid_tokens for proper normalization
         """
         try:
             # Get KD alpha values
             token_kd_alpha, encoder_kd_alpha = self._get_kd_alpha_values(
                 stage, step_in_stage, total_steps_in_stage
             )
+            
+            # Count valid tokens in this batch for gradient accumulation fix
+            labels = batch["labels"]
+            n_valid_tokens = count_valid_tokens(labels)
             
             # Forward pass through teacher model (if KD is enabled)
             teacher_outputs = self._forward_teacher_model(batch)
@@ -380,18 +413,38 @@ class CurriculumTrainer:
             
             # Compute KD losses
             device = ce_loss.device
-            token_kd_loss, n_valid_tokens = self._compute_token_kd_loss(
-                teacher_outputs, audio_logits, batch["labels"], device, tau=self.config.tau_teacher_kd
+            token_kd_loss, _ = self._compute_token_kd_loss(
+                teacher_outputs, audio_logits, labels, device, tau=self.config.tau_teacher_kd
             )
             encoder_kd_loss = self._compute_encoder_kd_loss(
                 teacher_outputs, student_outputs, step_in_stage, device
             )
             
-            # Compute total loss
+            # Compute total loss (NOT divided by gradient_accumulation_steps)
             loss = self._compute_total_loss(
                 ce_loss, token_kd_loss, encoder_kd_loss,
                 token_kd_alpha, encoder_kd_alpha, n_valid_tokens
             )
+            
+            # GRADIENT ACCUMULATION FIX (Unsloth method):
+            # 
+            # Problem: CrossEntropyLoss with reduction='mean' divides by n_valid_tokens
+            # in each mini-batch. When mini-batches have different sequence lengths,
+            # naive gradient accumulation gives incorrect results because:
+            #   Naive:  L = (1/G) * Σ(Li/mi)  ≠  Σ Li / Σ mi  (correct full batch)
+            #
+            # Correct approach: Weight each mini-batch by its proportion of total tokens.
+            # If we have total_tokens_in_ga_cycle from pre-scanning, we can scale correctly:
+            #   loss_scaled = loss * (n_valid_tokens / total_tokens_in_ga_cycle)
+            #
+            # This ensures: Σ loss_scaled = Σ (Li/mi * mi/M) = Σ Li / M = correct loss
+            # where M = total_tokens_in_ga_cycle
+            if total_tokens_in_ga_cycle is not None and total_tokens_in_ga_cycle > 0:
+                # Correct scaling: weight by this batch's proportion of total tokens
+                loss_scaled = loss * (n_valid_tokens / total_tokens_in_ga_cycle)
+            else:
+                # Fallback to naive approach if no pre-scan data
+                loss_scaled = loss / self.config.gradient_accumulation_steps
             
             # Log sample predictions periodically
             if self.rank == 0 and step_in_stage % 20 == 0:
@@ -399,17 +452,18 @@ class CurriculumTrainer:
             
             # Backward pass (use scaler if AMP)
             if self.use_amp and self.scaler is not None:
-                self.scaler.scale(loss).backward()
+                self.scaler.scale(loss_scaled).backward()
             else:
-                loss.backward()
+                loss_scaled.backward()
             
             return {
-                "loss": loss.item() * self.config.gradient_accumulation_steps,
+                "loss": loss.item(),  # Original loss for logging (not scaled)
                 "ce_loss": ce_loss.item() if ce_loss is not None else 0.0,
                 "token_kd_loss": token_kd_loss.item() if token_kd_loss is not None else 0.0,
                 "encoder_kd_loss": encoder_kd_loss.item() if (self.config.use_encoder_kd and encoder_kd_loss.item() > 0) else 0.0,
                 "token_kd_alpha": token_kd_alpha,
                 "encoder_kd_alpha": encoder_kd_alpha,
+                "n_valid_tokens": n_valid_tokens,  # For tracking accumulation
             }
         
         except torch.cuda.OutOfMemoryError as e:
@@ -659,6 +713,7 @@ class CurriculumTrainer:
         total_ce_loss = 0.0
         total_token_kd_loss = 0.0
         total_encoder_kd_loss = 0.0
+        total_valid_tokens_log = 0  # For logging average loss per token
         
         logger.info(f"Starting Stage {stage} training for {num_steps} steps")
         
@@ -668,25 +723,51 @@ class CurriculumTrainer:
         # num_steps is the number of optimizer updates, so we need to iterate
         # num_steps * gradient_accumulation_steps times to get num_steps updates
         total_iterations = num_steps * self.config.gradient_accumulation_steps
+        ga_steps = self.config.gradient_accumulation_steps
+        
         pbar = tqdm(total=total_iterations, desc=f"Stage {stage}", disable=self.rank != 0, dynamic_ncols=True)
         for iteration in range(1, total_iterations + 1):
-            batch = self._get_next_batch()
-            
             # Calculate step_in_stage based on optimizer updates (aligned with global_step)
-            # step_in_stage should represent the number of optimizer updates in this stage
-            step_in_stage = (iteration - 1) // self.config.gradient_accumulation_steps + 1
+            step_in_stage = (iteration - 1) // ga_steps + 1
             
-            # Training step
-            loss_dict = self._training_step(batch, stage, step_in_stage, num_steps)
+            # Determine position within gradient accumulation cycle (1 to ga_steps)
+            ga_position = ((iteration - 1) % ga_steps) + 1
+            is_first_in_ga_cycle = (ga_position == 1)
+            is_last_in_ga_cycle = (ga_position == ga_steps)
             
-            # Accumulate losses
-            total_loss += loss_dict['loss']
-            total_ce_loss += loss_dict['ce_loss']
-            total_token_kd_loss += loss_dict['token_kd_loss']
-            total_encoder_kd_loss += loss_dict['encoder_kd_loss']
+            # GRADIENT ACCUMULATION FIX (Unsloth method):
+            # Pre-fetch all batches in this GA cycle to compute total tokens BEFORE backward
+            if is_first_in_ga_cycle:
+                # Collect all batches for this gradient accumulation cycle
+                ga_batches = []
+                ga_token_counts = []
+                for _ in range(ga_steps):
+                    batch = self._get_next_batch()
+                    ga_batches.append(batch)
+                    ga_token_counts.append(count_valid_tokens(batch["labels"]))
+                total_tokens_in_ga_cycle = sum(ga_token_counts)
+            
+            # Get the batch for this iteration (already pre-fetched)
+            batch = ga_batches[ga_position - 1]
+            
+            # Training step with correct token weighting
+            loss_dict = self._training_step(
+                batch, stage, step_in_stage, num_steps,
+                total_tokens_in_ga_cycle=total_tokens_in_ga_cycle
+            )
+            
+            # Track valid tokens for logging
+            n_valid_tokens = loss_dict.get('n_valid_tokens', 1)
+            
+            # Accumulate losses (weighted by token count for correct averaging)
+            total_loss += loss_dict['loss'] * n_valid_tokens
+            total_ce_loss += loss_dict['ce_loss'] * n_valid_tokens
+            total_token_kd_loss += loss_dict['token_kd_loss'] * n_valid_tokens
+            total_encoder_kd_loss += loss_dict['encoder_kd_loss'] * n_valid_tokens
+            total_valid_tokens_log += n_valid_tokens
             
             # Update weights on accumulation boundary
-            if iteration % self.config.gradient_accumulation_steps == 0:
+            if is_last_in_ga_cycle:
                 self._optimizer_step()
                 # Increment global step (number of optimizer updates)
                 self.global_step += 1
@@ -709,15 +790,12 @@ class CurriculumTrainer:
                 eta_seconds = remaining_steps / steps_per_sec if steps_per_sec > 0 else 0
                 eta_str = f"{int(eta_seconds // 60)}m{int(eta_seconds % 60)}s"
                 
-                # Calculate number of iterations since last log
-                # step_in_stage represents optimizer steps, so we need to account for gradient accumulation
-                num_iterations_since_log = self.config.logging_steps * self.config.gradient_accumulation_steps
-                
+                # Average loss per token (correct normalization)
                 avg_metrics = {
-                    'loss': total_loss / num_iterations_since_log,
-                    'ce_loss': total_ce_loss / num_iterations_since_log,
-                    'token_kd_loss': total_token_kd_loss / num_iterations_since_log,
-                    'encoder_kd_loss': total_encoder_kd_loss / num_iterations_since_log,
+                    'loss': total_loss / max(total_valid_tokens_log, 1),
+                    'ce_loss': total_ce_loss / max(total_valid_tokens_log, 1),
+                    'token_kd_loss': total_token_kd_loss / max(total_valid_tokens_log, 1),
+                    'encoder_kd_loss': total_encoder_kd_loss / max(total_valid_tokens_log, 1),
                     'token_kd_alpha': loss_dict['token_kd_alpha'],
                     'encoder_kd_alpha': loss_dict['encoder_kd_alpha'],
                     'steps_per_sec': steps_per_sec,
@@ -739,6 +817,7 @@ class CurriculumTrainer:
                 total_ce_loss = 0.0
                 total_token_kd_loss = 0.0
                 total_encoder_kd_loss = 0.0
+                total_valid_tokens_log = 0
             
             # Save checkpoint (only save when we complete an optimizer step at checkpoint boundary)
             if (self._should_save_checkpoint(step_in_stage, num_steps, self.global_step) and 

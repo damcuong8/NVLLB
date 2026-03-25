@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from collections import OrderedDict
-from typing import Tuple
+from typing import Tuple, Optional
 
 
 
@@ -74,3 +74,58 @@ def compute_token_kd_loss(
 
     # Return tensor for n_valid_tokens to preserve compile graph; callers can .item() for logging outside compiled regions
     return kd_loss, n_valid_tokens_t
+
+
+def compute_encoder_kd_loss(
+    teacher_hidden_states: torch.Tensor,
+    student_hidden_states: torch.Tensor,
+    labels_attention_mask: Optional[torch.Tensor] = None,
+    audio_attention_mask: Optional[torch.Tensor] = None,
+    reduction: str = "mean",
+) -> torch.Tensor:
+    """
+    Compute MSE loss between mean-pooled encoder hidden states for knowledge distillation.
+    
+    Args:
+        teacher_hidden_states: Teacher encoder hidden states, shape (B, L, H).
+        student_hidden_states: Student encoder hidden states, shape (B, L, H).
+        attention_mask: Attention mask, shape (B, L). 1 for valid tokens, 0 for padding.
+                       If None, no masking is applied.
+        reduction: "mean" or "sum". "mean" averages over batch size.
+    
+    Returns:
+        mse_loss: scalar tensor (MSE loss between mean-pooled representations).
+    """
+    # Basic checks
+    assert teacher_hidden_states.dim() == 3 and student_hidden_states.dim() == 3, "Hidden states must be (B, L, H)"
+    assert teacher_hidden_states.shape[0] == student_hidden_states.shape[0], "Batch size must match"
+    B = teacher_hidden_states.shape[0]
+    
+    device = teacher_hidden_states.device
+    dtype = teacher_hidden_states.dtype
+    
+    # Mean pooling với attention mask
+    if labels_attention_mask is not None and audio_attention_mask is not None:
+        # labels_attention_mask shape: (B, L), chuyển thành (B, L, 1) để broadcast
+        labels_attention_mask = labels_attention_mask.to(dtype=dtype, device=device).unsqueeze(-1)  # (B, L, 1)
+        audio_attention_mask = audio_attention_mask.to(dtype=dtype, device=device).unsqueeze(-1)  # (B, L, 1)
+        # Mean pooling với attention mask
+        teacher_pooled = (teacher_hidden_states * labels_attention_mask).mean(dim=1)  # (B, H)
+        student_pooled = (student_hidden_states * audio_attention_mask).mean(dim=1)  # (B, H)
+    else:
+        # Không có mask, mean pooling đơn giản
+        teacher_pooled = teacher_hidden_states.mean(dim=1)  # (B, H)
+        student_pooled = student_hidden_states.mean(dim=1)  # (B, H)
+    
+    # Tính MSE loss
+    mse_per_sample = F.mse_loss(teacher_pooled, student_pooled, reduction="none")  # (B, H)
+    mse_per_sample = mse_per_sample.mean(dim=-1)  # (B,) - mean over hidden dimension test sum loss too large
+    
+    if reduction == "mean":
+        mse_loss = mse_per_sample.mean()  # scalar
+    elif reduction == "sum":
+        mse_loss = mse_per_sample.sum()  # scalar
+    else:
+        raise ValueError(f"Unknown reduction: {reduction}")
+    
+    return mse_loss

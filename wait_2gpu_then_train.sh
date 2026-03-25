@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-THRESHOLD_MB=${THRESHOLD_MB:-20000}   # 20GB
-POLL_SEC=${POLL_SEC:-15}
+THRESHOLD_MB=${THRESHOLD_MB:-10000}   # 15GB  
+POLL_SEC=${POLL_SEC:-120} # 30 seconds
 TRAIN_CMD=${*:-"python -m torch.distributed.run --nproc_per_node=2 train_kaggle.py"}
 
 while true; do

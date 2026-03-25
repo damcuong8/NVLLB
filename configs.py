@@ -29,21 +29,21 @@ class TrainingConfig:
     force_download: bool = False  # Force re-download even if local model exists
     
     # Training hyperparameters
-    num_epochs: int = 6.0
+    num_epochs: int = 8.0
     per_device_train_batch_size: int = 8
     gradient_accumulation_steps: int = 8
     max_grad_norm: float = 1.0
-    weight_decay: float = 0.05
+    weight_decay: float = 0.01
     
     # Adam optimizer configuration
     adam_beta1: float = 0.9  # Beta1 for Adam optimizer
     adam_beta2: float = 0.996  # Beta2 for Adam optimizer
-    adam_eps: float = 1e-6  # Epsilon for Adam optimizer
+    adam_eps: float = 1e-8  # Epsilon for Adam optimizer
     
     # Data configuration
-    max_audio_length: int = 40 # seconds
+    max_audio_length: int = 45 # seconds
     max_text_length: int = None  # tokens
-    excel_path: str = "Bahnar_audio_nomalized/final_audio_labels_merged.csv"
+    excel_path: str = "/home/uet/cuongdam/S2T/Bahnar_audio_flac/final_audio_labels_merged_combined.csv"
     audio_col: str = "Audio_path"
     vie_col: str = "Tiếng Việt"
     eng_col: str = "Tiếng Anh"
@@ -56,7 +56,7 @@ class TrainingConfig:
     
     # Stage A: Encoder-only (decoder frozen) - CRITICAL for low-resource speech
     stage_a_steps: Optional[int] = None  # Auto: max(5000, 0.05 * total_steps); recommend 0.4-0.6 for low-resource
-    encoder_lr: float = 3e-5  # HIGH LR: Encoder needs to learn new language from scratch
+    encoder_lr: float = 8e-5  # HIGH LR: Encoder needs to learn new language from scratch
     
     # Stage A auto-calculation constants
     min_stage_a_steps: int = None
@@ -71,15 +71,15 @@ class TrainingConfig:
     decoder_lr: float = 3e-6  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
     
     # Stage C: Full decoder unfrozen - Fine-tuning phase
-    use_layer_wise_lr_decay: bool = True  # ENABLE: Protect deeper layers with even lower LR
+    use_layer_wise_lr_decay: bool = False  # ENABLE: Protect deeper layers with even lower LR
     layer_wise_lr_decay_rate: float = 0.9  # Each lower layer *= this rate (layer 0 gets lowest LR)
     
     # Knowledge Distillation with T2T teacher S2T student
     use_kd: bool = True
     use_token_kd: bool = True
-    use_encoder_kd: bool = True
+    use_encoder_kd: bool = False
 
-    tau_teacher_kd: float = 1.0
+    tau_teacher_kd: float = 1.2
 
     encoder_kd_alpha: float = 2.0
     kd_alpha_stage_a: float = 1.0 # KD weight in stage A
@@ -110,7 +110,7 @@ class TrainingConfig:
     torch_compile_backend: str = "inductor"
     torch_compile_mode: str = "default"
     torch_compile_fullgraph: bool = False
-    torch_compile_dynamic: bool = False
+    torch_compile_dynamic: bool = True
     
     # Checkpointing
     output_dir: str = "./output"  # Directory for logs and outputs
@@ -119,7 +119,7 @@ class TrainingConfig:
     save_total_limit: int = 2
     resume_from_checkpoint: Optional[str] = None
     save_full_model: bool = True  # If True, save entire model including frozen text_encoder (~12GB). If False, only trainable parts (~10GB)
-    save_optimizer_state: bool = True  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
+    save_optimizer_state: bool = False  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
     
     # Logging
     logging_steps: int = 2
@@ -138,7 +138,7 @@ class TrainingConfig:
     eval_steps: int = 300  # Evaluate every N steps
     eval_at_start: bool = False  # Evaluate before training starts
     eval_after_stage: bool = False  # Evaluate after each curriculum stage
-    eval_dataset_path: str = "Test_S2T_Bahnar/oneway_test.csv"
+    eval_dataset_path: str = "/home/uet/cuongdam/S2T/Test_S2T_Bahnar/test_500.csv"
     eval_audio_col: str = "Audio_path"  # Column for audio files (use "Audio_path" instead of "source")
     eval_batch_size: int = 4  # Batch size for evaluation (typically 1 for beam search)
     eval_beam_size: int = 5  # Beam size for beam search during evaluation
@@ -160,7 +160,7 @@ class TrainingConfig:
     # Scheduler configuration (GLOBAL - applies to entire training across all stages)
     min_warmup_steps: int = 100  # Minimum warmup steps (fallback if warmup_ratio * total_steps < this)
     warmup_ratio: float = 0.1  # Warmup ratio relative to TOTAL training steps (all stages)
-    min_lr_ratio: float = 0.1  # Minimum LR ratio for cosine scheduler (LR decays to base_lr * min_lr_ratio)
+    min_lr_ratio: float = 0.05  # Minimum LR ratio for cosine scheduler (LR decays to base_lr * min_lr_ratio)
     
     # Random seed
     seed: int = 42

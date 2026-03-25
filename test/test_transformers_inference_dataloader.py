@@ -9,7 +9,12 @@ from transformers import AutoProcessor, SeamlessM4TFeatureExtractor
 from datasets import ViBaSpeechToTextDataset, DataCollatorSpeechToText
 from model_utils import load_pretrained_model
 from configs import TrainingConfig
+from checkpoint_utils import load_checkpoint
+from torch.distributed.checkpoint.format_utils import dcp_to_torch_save
 import os
+
+os.environ.setdefault("MASTER_ADDR", "127.0.0.1")
+os.environ.setdefault("MASTER_PORT", "12355")
 
 
 def inference_with_dataloader(
@@ -37,65 +42,63 @@ def inference_with_dataloader(
     """
     # Load model and processor
     print(f"Loading model: {model_name}")
-    checkpoint_path = "output/checkpoints/checkpoint-1834"
+    checkpoint_path = "output/checkpoints/checkpoint-6"
     
     print(f"Loading model from checkpoint: {checkpoint_path}")
+
+    def _ensure_torch_checkpoint(path: str) -> str:
+        """Convert DCP shards to pytorch_model.bin if needed."""
+        if os.path.isfile(path):
+            return path
+        if os.path.isdir(path):
+            candidate = os.path.join(path, "pytorch_model.bin")
+            if os.path.isfile(candidate):
+                return candidate
+            metadata_file = os.path.join(path, ".metadata")
+            has_dcp = os.path.isfile(metadata_file) or any(
+                entry.startswith("__") and entry.endswith(".distcp")
+                for entry in os.listdir(path)
+                if os.path.isdir(os.path.join(path, entry))
+            )
+            if has_dcp:
+                print("  Detected DCP checkpoint; converting to pytorch_model.bin ...")
+                try:
+                    dcp_to_torch_save(path, candidate)
+                    print(f"  ✓ Materialized Torch checkpoint at {candidate}")
+                    return candidate
+                except Exception as exc:
+                    print(f"  ❌ Failed to convert DCP checkpoint: {exc}")
+        return path
     
     config = TrainingConfig()
     # First, load base model from pretrained weights
     print("  Step 1: Loading base model from pretrained weights...")
     model, model_config, teacher_model = load_pretrained_model(config)
     
-    # Then, load checkpoint state dict
-    print("  Step 2: Loading checkpoint state dict...")
-    # Determine checkpoint file path
-    if os.path.isdir(checkpoint_path):
-        checkpoint_file = os.path.join(checkpoint_path, "pytorch_model.bin")
-    else:
-        checkpoint_file = checkpoint_path
+    # Then, load checkpoint state dict via the new helper
+    checkpoint_path = _ensure_torch_checkpoint(checkpoint_path)
+
+    print("  Step 2: Loading checkpoint using checkpoint_utils.load_checkpoint...")
+    checkpoint_metadata = None
+    try:
+        checkpoint_metadata = load_checkpoint(
+            checkpoint_path=checkpoint_path,
+            model=model,
+            strict=True,
+        )
+    except FileNotFoundError:
+        print(f"  ❌ Checkpoint not found at {checkpoint_path}; continuing with pretrained weights.")
+    except Exception as exc:
+        print(f"  ❌ Failed to load checkpoint via new loader: {exc}")
+        raise
     
-    if not os.path.exists(checkpoint_file):
-        print(f"Checkpoint file not found: {checkpoint_file}")
-    
-    else:
-        # Load checkpoint
-        checkpoint = torch.load(checkpoint_file, map_location="cpu")
-        
-        # Extract model state dict (checkpoint may be wrapped in "model" key)
-        if "model" in checkpoint:
-            state_dict = checkpoint["model"]
-            print(f"  ✓ Found checkpoint with 'model' key wrapper ({len(state_dict)} parameters)")
-        else:
-            # Assume checkpoint is direct state dict (HuggingFace format)
-            state_dict = checkpoint
-            print(f"  ✓ Found checkpoint in HuggingFace format ({len(state_dict)} parameters)")
-        
-        # Load state dict into model
-        missing_keys, unexpected_keys = model.load_state_dict(state_dict, strict=True)
-        
-        if missing_keys:
-            print(f"  ⚠️  {len(missing_keys)} keys were not initialized from checkpoint (will use default initialization)")
-            # Show first few missing keys as examples
-            for key in list(missing_keys)[:5]:
-                print(f"      - {key}")
-            if len(missing_keys) > 5:
-                print(f"      ... and {len(missing_keys) - 5} more")
-        
-        if unexpected_keys:
-            print(f"  ⚠️  {len(unexpected_keys)} unexpected keys in checkpoint (will be ignored)")
-            # Show first few unexpected keys as examples
-            for key in list(unexpected_keys)[:5]:
-                print(f"      - {key}")
-            if len(unexpected_keys) > 5:
-                print(f"      ... and {len(unexpected_keys) - 5} more")
-        
-        if not missing_keys and not unexpected_keys:
-            print(f"  ✓ All checkpoint weights loaded successfully")
-        
-        # Show checkpoint metadata if available
-        if isinstance(checkpoint, dict) and "step" in checkpoint:
-            print(f"  Checkpoint info: step={checkpoint.get('step', '?')}, "
-                f"epoch={checkpoint.get('epoch', '?')}, stage={checkpoint.get('stage', '?')}")
+    if checkpoint_metadata is not None:
+        print(
+            "  ✓ Checkpoint metadata: "
+            f"epoch={checkpoint_metadata.get('epoch', '?')}, "
+            f"step={checkpoint_metadata.get('step', '?')}, "
+            f"stage={checkpoint_metadata.get('stage', '?')}"
+        )
     processor = AutoProcessor.from_pretrained(model_name)
     
     # Create feature extractor
@@ -360,7 +363,7 @@ if __name__ == "__main__":
     import sys
     
     # Default values
-    csv_path = "Test_S2T_Bahnar/oneway_test.csv"
+    csv_path = "Test_S2T_Bahnar/test_eng/audiotest.csv"
     target_lang = "vie"
     batch_size = 2
     max_samples = 2

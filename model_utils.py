@@ -19,8 +19,6 @@ from torch.distributed.fsdp import (
 from speech2text_model_v2 import SeamlessM4Tv2ForSpeechToText, SeamlessM4Tv2ForTextToText
 from seamless_m4t_v2_config import SeamlessM4Tv2Config
 from configs import TrainingConfig, FSDPStudentConfig, FSDPTeacherConfig
-from memory_tracker import log_memory_stats, print_memory_summary
-from accelerate import init_empty_weights
 
 
 logger = logging.getLogger(__name__)
@@ -65,6 +63,16 @@ def load_pretrained_model(config: TrainingConfig):
     # Create model config
     model_config = SeamlessM4Tv2Config()
     
+    # DEBUG: Print config values to verify custom modifications
+    logger.info("="*80)
+    logger.info("🔍 DEBUG: Model Config Values (from SeamlessM4Tv2Config class)")
+    logger.info("="*80)
+    logger.info(f"  encoder_layerdrop: {model_config.encoder_layerdrop}")
+    logger.info(f"  decoder_layerdrop: {model_config.decoder_layerdrop}")
+    logger.info(f"  speech_encoder_dropout: {model_config.speech_encoder_dropout}")
+    logger.info(f"  speech_encoder_layerdrop: {model_config.speech_encoder_layerdrop}")
+    logger.info("="*80)
+    
     # Get rank for logging (default to 0 if not set)
     rank = getattr(config, 'local_rank', 0)
     if 'RANK' in os.environ:
@@ -73,7 +81,6 @@ def load_pretrained_model(config: TrainingConfig):
     # Check if model exists locally
     local_model_path = config.model_name_or_path
     
-
     # Load pretrained weights using from_pretrained()
     logger.info(f"Loading pretrained weights from {local_model_path}")
     try:
@@ -93,6 +100,30 @@ def load_pretrained_model(config: TrainingConfig):
             token=os.getenv("HF_TOKEN"),
             low_cpu_mem_usage=False,
         )
+    model.tie_weights()
+    
+    # DEBUG: Verify config values in loaded model
+    logger.info("="*80)
+    logger.info("🔍 DEBUG: Model Config Values (from loaded model.config)")
+    logger.info("="*80)
+    logger.info(f"  encoder_layerdrop: {model.config.encoder_layerdrop}")
+    logger.info(f"  decoder_layerdrop: {model.config.decoder_layerdrop}")
+    logger.info(f"  speech_encoder_dropout: {model.config.speech_encoder_dropout}")
+    logger.info(f"  speech_encoder_layerdrop: {model.config.speech_encoder_layerdrop}")
+    
+    # DEBUG: Check actual dropout values in speech_encoder if accessible
+    if hasattr(model, 'speech_encoder') and model.speech_encoder is not None:
+        logger.info("\n  Speech Encoder Structure:")
+        if hasattr(model.speech_encoder, 'config'):
+            logger.info(f"    speech_encoder.config.dropout: {getattr(model.speech_encoder.config, 'dropout', 'N/A')}")
+        # Try to find dropout in layers
+        if hasattr(model.speech_encoder, 'layers') and len(model.speech_encoder.layers) > 0:
+            first_layer = model.speech_encoder.layers[0]
+            if hasattr(first_layer, 'dropout'):
+                logger.info(f"    First layer dropout: {first_layer.dropout}")
+            if hasattr(first_layer, 'dropout_module'):
+                logger.info(f"    First layer dropout_module: {first_layer.dropout_module}")
+    logger.info("="*80)
 
     teacher_model = None
     if config.use_kd:
@@ -106,26 +137,63 @@ def load_pretrained_model(config: TrainingConfig):
         )
         logger.info(f"✓ Teacher model loaded from HuggingFace")
 
-    model.tie_weights()
+        teacher_model.tie_weights()
 
     return model, model_config, teacher_model
 
 
-def _enable_gradient_checkpointing(model: nn.Module):
-    """Enable gradient checkpointing for memory efficiency"""
-    logger.info("Enabling gradient checkpointing")
+def _enable_gradient_checkpointing(model: nn.Module, config):
+    """
+    Enable gradient checkpointing for specified components based on config.
     
-    if hasattr(model.speech_encoder, 'gradient_checkpointing_enable'):
-        model.speech_encoder.gradient_checkpointing_enable()
-        logger.info("✓ Gradient checkpointing enabled for speech_encoder")
+    Args:
+        model: The model to enable gradient checkpointing for
+        config: TrainingConfig with gradient_checkpointing flags
+    """
+    if not config.gradient_checkpointing:
+        logger.info("Gradient checkpointing is disabled (master switch is off)")
+        return
     
-    if hasattr(model.text_decoder, 'gradient_checkpointing_enable'):
-        model.text_decoder.gradient_checkpointing_enable()
-        logger.info("✓ Gradient checkpointing enabled for text_decoder")
+    logger.info("Configuring gradient checkpointing based on config:")
+    logger.info(f"  speech_encoder: {config.gradient_checkpointing_speech_encoder}")
+    logger.info(f"  text_decoder: {config.gradient_checkpointing_text_decoder}")
+    logger.info(f"  text_encoder: {config.gradient_checkpointing_text_encoder}")
     
-    if hasattr(model.text_encoder, 'gradient_checkpointing_enable'):
-        model.text_encoder.gradient_checkpointing_enable()
-        logger.info("✓ Gradient checkpointing enabled for text_encoder")
+    # Speech encoder
+    if config.gradient_checkpointing_speech_encoder:
+        if hasattr(model, 'speech_encoder') and hasattr(model.speech_encoder, 'gradient_checkpointing_enable'):
+            model.speech_encoder.gradient_checkpointing_enable()
+            logger.info("✓ Gradient checkpointing enabled for speech_encoder")
+        else:
+            logger.warning("speech_encoder does not support gradient_checkpointing_enable()")
+    else:
+        if hasattr(model, 'speech_encoder') and hasattr(model.speech_encoder, 'gradient_checkpointing_disable'):
+            model.speech_encoder.gradient_checkpointing_disable()
+            logger.info("✓ Gradient checkpointing disabled for speech_encoder")
+    
+    # Text decoder
+    if config.gradient_checkpointing_text_decoder:
+        if hasattr(model, 'text_decoder') and hasattr(model.text_decoder, 'gradient_checkpointing_enable'):
+            model.text_decoder.gradient_checkpointing_enable()
+            logger.info("✓ Gradient checkpointing enabled for text_decoder")
+        else:
+            logger.warning("text_decoder does not support gradient_checkpointing_enable()")
+    else:
+        if hasattr(model, 'text_decoder') and hasattr(model.text_decoder, 'gradient_checkpointing_disable'):
+            model.text_decoder.gradient_checkpointing_disable()
+            logger.info("✓ Gradient checkpointing disabled for text_decoder")
+    
+    # Text encoder
+    if config.gradient_checkpointing_text_encoder:
+        if hasattr(model, 'text_encoder') and hasattr(model.text_encoder, 'gradient_checkpointing_enable'):
+            model.text_encoder.gradient_checkpointing_enable()
+            logger.info("✓ Gradient checkpointing enabled for text_encoder")
+        else:
+            logger.warning("text_encoder does not support gradient_checkpointing_enable()")
+    else:
+        if hasattr(model, 'text_encoder') and hasattr(model.text_encoder, 'gradient_checkpointing_disable'):
+            model.text_encoder.gradient_checkpointing_disable()
+            logger.info("✓ Gradient checkpointing disabled for text_encoder")
 
 
 def wrap_model_with_fsdp(
@@ -156,7 +224,6 @@ def wrap_model_with_fsdp(
         rank = int(os.environ['RANK'])
     
     logger.info("Wrapping model with FSDP")
-    log_memory_stats("Before FSDP wrap", rank=rank)
     
     # Get sharding strategy
     sharding_strategy = FSDPStudentConfig.SHARDING_STRATEGIES.get(
@@ -181,13 +248,22 @@ def wrap_model_with_fsdp(
     if config.cpu_offload:
         logger.info("CPU offload enabled")
     
+    # Choose backward_prefetch based on gradient checkpointing
+    # BACKWARD_PRE is better with gradient checkpointing (recomputation overhead)
+    # BACKWARD_POST is better without gradient checkpointing (standard case)
+    if config.gradient_checkpointing:
+        backward_prefetch = BackwardPrefetch.BACKWARD_PRE
+        logger.info("Using BACKWARD_PRE prefetch (optimized for gradient checkpointing)")
+    else:
+        backward_prefetch = BackwardPrefetch.BACKWARD_POST
+        logger.info("Using BACKWARD_POST prefetch (standard)")
 
     model = FSDP(
         model,
         sharding_strategy=sharding_strategy,
         auto_wrap_policy=auto_wrap_policy,
         mixed_precision=mixed_precision_policy,
-        backward_prefetch=BackwardPrefetch.BACKWARD_POST,
+        backward_prefetch=backward_prefetch,
         cpu_offload=cpu_offload_config,
         device_id=torch.cuda.current_device(),
         limit_all_gathers=True,
@@ -195,8 +271,6 @@ def wrap_model_with_fsdp(
     )
     
     logger.info(f"✓ Model wrapped with FSDP")
-    log_memory_stats("After FSDP wrap", rank=rank)
-    print_memory_summary(rank=rank)
     
     return model
 
@@ -232,7 +306,6 @@ def wrap_teacher_model_with_fsdp(
         rank = int(os.environ['RANK'])
     
     logger.info("Wrapping model with FSDP")
-    log_memory_stats("Before FSDP wrap", rank=rank)
     
     # Get sharding strategy
     sharding_strategy = FSDPTeacherConfig.SHARDING_STRATEGIES.get(
@@ -266,12 +339,10 @@ def wrap_teacher_model_with_fsdp(
         cpu_offload=cpu_offload_config,
         device_id=torch.cuda.current_device(),
         limit_all_gathers=True,
-        use_orig_params=True,
+        use_orig_params=False,
     )
     
     logger.info(f"✓ Teacher model wrapped with FSDP")
-    log_memory_stats("After FSDP wrap teacher model", rank=rank)
-    print_memory_summary(rank=rank)
     
     return teacher_model
 

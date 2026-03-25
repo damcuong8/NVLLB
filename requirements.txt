@@ -1,9 +1,10 @@
 # Core dependencies for SeamlessM4T v2 fine-tuning with FSDP
-torch>=2.0.0
-torchvision>=0.15.0
+torch==2.8.0
+torchvision==0.23.0
+torchaudio==2.8.0
 # Stateful dataloader support (checkpointable data pipeline)
 torchdata>=0.7.0
-# torchcodec>=0.8.1  # Not needed - using soundfile instead
+# transformers / accelerate
 transformers>=4.35.0
 accelerate>=0.24.0
 
@@ -16,9 +17,7 @@ sentencepiece>=0.1.99
 protobuf>=3.20.0
 
 # For data processing (audio files + CSV)
-# torchaudio>=2.0.0  # Not needed - using soundfile + librosa instead
-librosa>=0.10.0
-soundfile>=0.12.0
+librosa>=0.10.0   # optional: still useful for some preprocessing (pitch, tempo, features)
 pandas>=1.5.0
 
 # Configuration file support

@@ -239,11 +239,11 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         use_cache=True,
         max_position_embeddings=4096,
         is_encoder_decoder=True,
-        encoder_layerdrop=0.0,
-        decoder_layerdrop=0.0,
+        encoder_layerdrop=0.0, # 0.05 -> 0.0
+        decoder_layerdrop=0.0, # 0.05 -> 0.0
         activation_function="relu",
-        dropout=0.1,
-        attention_dropout=0.1,
+        dropout=0.0,
+        attention_dropout=0.0,
         activation_dropout=0.0,
         scale_embedding=True,
         # text encoder|decoder
@@ -260,12 +260,12 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         eos_token_id=3,
         # speech_encoder
         speech_encoder_layers=24,
-        speech_encoder_attention_heads=16,
+        speech_encoder_attention_heads=16,  
         speech_encoder_intermediate_size=4096,
         speech_encoder_hidden_act="swish",
-        speech_encoder_dropout=0.0,
+        speech_encoder_dropout=0.0, # 0.0 -> 0.1
         add_adapter=True,
-        speech_encoder_layerdrop=0.0,
+        speech_encoder_layerdrop=0.0, # 0.05 -> 0.0
         feature_projection_input_dim=160,
         adaptor_kernel_size=8,
         adaptor_stride=8,

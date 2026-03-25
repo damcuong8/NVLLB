@@ -1,6 +1,6 @@
 import random
 import logging
-from typing import Optional, Dict, List, Any, Callable
+from typing import Optional, Dict, List, Any, Callable, Union
 from dataclasses import dataclass
 import os
 import numpy as np
@@ -31,7 +31,8 @@ class ViBaSpeechToTextDataset(Dataset):
     Dataset for training SeamlessM4Tv2ForSpeechToTextTrain_Pivot model with Audiomentations.
 
     Args:
-        excel_path: Path to Excel file containing data
+        excel_path: Path (or list of paths) to CSV/Excel file(s) containing data.
+                    Audio paths in each file are resolved relative to its own directory.
         audio_col: Column name containing audio file paths or URLs
         vie_col: Column name containing Vietnamese text
         eng_col: Column name containing English text
@@ -53,7 +54,7 @@ class ViBaSpeechToTextDataset(Dataset):
 
     def __init__(
         self,
-        excel_path: str,
+        excel_path: Union[str, List[str]],
         audio_col: str = "source",
         vie_col: str = "Tiếng Việt",
         eng_col: str = "Tiếng Anh",
@@ -70,7 +71,16 @@ class ViBaSpeechToTextDataset(Dataset):
         aug_rir_prob: float = 0.5,
         aug_pitch_prob: float = 0.5,
     ):
-        self.df = pd.read_csv(excel_path)
+        paths = [excel_path] if isinstance(excel_path, str) else list(excel_path)
+
+        dfs = []
+        for path in paths:
+            df = pd.read_csv(path)
+            df["_prefix_dir"] = os.path.dirname(os.path.abspath(path))
+            dfs.append(df)
+            logger.info(f"Loaded {len(df)} samples from {path}")
+
+        self.df = pd.concat(dfs, ignore_index=True)
 
         self.df[audio_col] = (
             self.df[audio_col]
@@ -90,11 +100,10 @@ class ViBaSpeechToTextDataset(Dataset):
         self.mono = mono
         self.use_cache = use_cache
         self.cache = {} if use_cache else None
-        self.prefix_audio_name = os.path.dirname(excel_path)
         self.max_audio_length = max_audio_length
         self.max_text_length = max_text_length
 
-        logger.info(f"Loaded dataset with {len(self.df)} samples from {excel_path}")
+        logger.info(f"Total dataset: {len(self.df)} samples from {len(paths)} file(s)")
 
         # Filter out samples with audio too long
         if max_audio_length is not None:
@@ -165,7 +174,7 @@ class ViBaSpeechToTextDataset(Dataset):
         for idx in range(len(self.df)):
             row = self.df.iloc[idx]
             audio_source = str(row[self.audio_col]).strip()
-            audio_path = os.path.join(self.prefix_audio_name, audio_source)
+            audio_path = os.path.join(row["_prefix_dir"], audio_source)
             try:
                 # Use sf.info for faster duration check without loading whole file
                 info = sf.info(audio_path)
@@ -291,7 +300,7 @@ class ViBaSpeechToTextDataset(Dataset):
 
         row = self.df.iloc[idx]
         audio_source = str(row[self.audio_col]).strip()
-        audio_source = os.path.join(self.prefix_audio_name, audio_source)
+        audio_source = os.path.join(row["_prefix_dir"], audio_source)
 
         vie_text = str(row[self.vie_col]) if not pd.isna(row[self.vie_col]) else ""
         eng_text = str(row[self.eng_col]) if (self.eng_col in self.df.columns and not pd.isna(row[self.eng_col])) else None

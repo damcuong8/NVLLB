@@ -74,9 +74,6 @@ def create_cosine_scheduler(
         # warmup phase: linear 0 -> 1
         if step < warmup_steps:
             multiplier = float(step) / float(max(1, warmup_steps))
-            # Debug logging for first few steps
-            if step <= 10 or step % 100 == 0:
-                logger.debug(f"[Scheduler] Step {step}: warmup phase, multiplier={multiplier:.6f}")
             return multiplier
         # cosine decay phase: 1 -> min_lr_ratio
         progress = float(step - warmup_steps) / float(max(1, num_training_steps - warmup_steps))

@@ -1,0 +1,20 @@
+# Core dependencies
+torch>=2.0.0
+torchaudio>=2.0.0
+fairseq2>=0.2.0
+pyyaml
+
+# Data processing
+soundfile
+librosa
+
+# Metrics
+sacrebleu
+jiwer
+
+# Logging (optional)
+wandb
+tensorboard
+
+# Training utilities
+tqdm

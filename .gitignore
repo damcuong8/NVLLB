@@ -1,13 +1,15 @@
-# Environment & package managers
+# Chỉ ignore chung cho toàn repo – từng folder con có .gitignore riêng
+
+# Environment & credentials
 .env
 .env.*
 key.env
+.kaggle/
 .venv/
 venv/
 env/
-pip-wheel-metadata/
 
-# Python artifacts
+# Python
 __pycache__/
 *.py[cod]
 *.pyd
@@ -15,13 +17,12 @@ __pycache__/
 *.pyw*
 *.so
 *.egg-info/
-
-# Build / distribution
 build/
 dist/
 *.egg
+pip-wheel-metadata/
 
-# IDE & tooling
+# IDE & OS
 .idea/
 .vscode/
 *.code-workspace
@@ -31,43 +32,55 @@ dist/
 .coverage
 coverage.xml
 .DS_Store
+Thumbs.db
 
 # Notebooks
 .ipynb_checkpoints/
 
-# Logs & debugging
-logs/
+# Logs & temp
 *.log
 *.tmp
 *.swp
 *.swo
 *.bak
-
-# Training outputs & experiments
-output/
-runs/
-wandb/
-mlruns/
-tensorboard/
-checkpoints/
-*.ckpt
-*.pt
-*.pth
-*.bin
-*.safetensors
-oom_snapshot_step_*.pickle
-
-# Local datasets & samples
-Bahnar_audio_nomalized/
-Test_S2T_Bahnar/
-data/
-datasets/
-
-# Hugging Face cache / large files
-hf_models/
-
-
-# Shell artifacts
-*.shh
 *.pid
 nohup.out
+
+Test_S2T_Bahnar/
+
+# ── Audio / Video data files ───────────────────────────────────
+*.flac
+*.wav
+*.mp3
+*.mp4
+*.mkv
+*.avi
+*.webm
+*.m4a
+
+# ── Model checkpoints & weights ────────────────────────────────
+output/checkpoints/
+output/temp_checkpoint/
+output/training.log
+hf_models/
+
+# ── Evaluation & prediction outputs ───────────────────────────
+output/evaluation_results/
+output/predictions/
+
+# ── Data augmentation assets ───────────────────────────────────
+data_aug/musan/
+data_aug/rir_noises/
+
+# ── WandB logs ─────────────────────────────────────────────────
+wandb/
+
+# ── W2V / LLaMA model artifacts ────────────────────────────────
+w2v_llama/
+w2v_llama_custom/eval_results/
+w2v_llama_custom/eval_metrics/
+
+# ── Binary / generated test outputs ───────────────────────────
+*.npy
+*.npz
+test/test_augmentation_output/
