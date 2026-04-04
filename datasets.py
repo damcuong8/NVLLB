@@ -5,12 +5,14 @@ from dataclasses import dataclass
 import os
 import numpy as np
 import torch
-import soundfile as sf
 import pandas as pd
 from torch.utils.data import Dataset
 from transformers import AutoProcessor, SeamlessM4TFeatureExtractor
 
 from configs import TrainingConfig
+
+import torchaudio
+import soundfile as sf
 
 try:
     from audiomentations import Compose, AddBackgroundNoise, ApplyImpulseResponse, PitchShift, OneOf
@@ -165,49 +167,89 @@ class ViBaSpeechToTextDataset(Dataset):
                 else:
                     logger.warning("Augmentation enabled but no valid transforms added (check your folder paths).")
 
+    def _resolve_audio_path(self, prefix_dir: str, audio_source: str) -> str:
+        """
+        Resolve audio path from CSV.
+
+        - If `audio_source` is absolute: normalize and return.
+        - If relative: resolve relative to `prefix_dir` (CSV directory), normalize.
+        """
+        audio_source = str(audio_source).strip()
+        if not audio_source:
+            return audio_source
+
+        if os.path.isabs(audio_source):
+            return os.path.normpath(audio_source)
+
+        rel = audio_source
+        if rel.startswith("./"):
+            rel = rel[2:]
+
+        # Resolve relative to CSV directory.
+        candidate = os.path.normpath(os.path.join(prefix_dir, rel))
+        if os.path.exists(candidate):
+            return candidate
+
+        # Some manifests contain paths with too many leading "../" segments.
+        # Deterministically strip them until the file exists (or we give up).
+        tries = 0
+        while rel.startswith("../") and tries < 6:
+            rel = rel[3:]
+            candidate2 = os.path.normpath(os.path.join(prefix_dir, rel))
+            if os.path.exists(candidate2):
+                return candidate2
+            tries += 1
+
+        return candidate
+
     def _filter_long_audio(self, max_audio_length):
         """Helper to filter dataframe based on audio length"""
         original_count = len(self.df)
         valid_indices = []
+        missing_files = 0
         logger.info(f"Filtering samples with audio > {max_audio_length}s...")
         
         for idx in range(len(self.df)):
             row = self.df.iloc[idx]
             audio_source = str(row[self.audio_col]).strip()
-            audio_path = os.path.join(row["_prefix_dir"], audio_source)
-            try:
-                # Use sf.info for faster duration check without loading whole file
-                info = sf.info(audio_path)
-                if info.duration <= max_audio_length:
-                    valid_indices.append(idx)
-                else:
-                    logger.debug(f"Skipped {audio_source}: {info.duration:.1f}s > {max_audio_length}s")
-            except Exception as e:
-                logger.warning(f"Failed to check {audio_source}: {e}, skipping")
+            audio_path = self._resolve_audio_path(row["_prefix_dir"], audio_source)
+            if not os.path.exists(audio_path):
+                missing_files += 1
+                continue
+
+            # Use sf.info for faster duration check without loading whole file
+            info = sf.info(audio_path)
+            duration_seconds = info.duration
+
+            if duration_seconds <= max_audio_length:
+                valid_indices.append(idx)
+            else:
+                logger.debug(
+                    f"Skipped {audio_source}: {duration_seconds:.1f}s > {max_audio_length}s"
+                )
 
         self.df = self.df.iloc[valid_indices].reset_index(drop=True)
         filtered_count = original_count - len(self.df)
-        logger.info(f"Filtered out {filtered_count} samples. Remaining: {len(self.df)}")
+        logger.info(
+            f"Filtered out {filtered_count} samples. Remaining: {len(self.df)} (missing_files={missing_files})"
+        )
 
     def _load_audio(self, audio_source: str) -> tuple:
         """
         Load audio from local file using soundfile.
         Returns (waveform_tensor, sample_rate, duration_seconds)
         """
-        try:
-            waveform, sr = sf.read(audio_source, dtype='float32')
-            duration_seconds = len(waveform) / sr
-            
-            # Convert to torch tensor
-            if waveform.ndim == 1:
-                waveform = torch.from_numpy(waveform).unsqueeze(0) # (1, T)
-            else:
-                waveform = torch.from_numpy(waveform.T) # (C, T)
+        waveform_np, sr = sf.read(audio_source, dtype="float32", always_2d=False)
+        # soundfile returns shape (T,) for mono or (T, C) for multi-channel
+        if waveform_np.ndim == 1:
+            # (T,) -> (1, T)
+            waveform = torch.from_numpy(waveform_np).unsqueeze(0)
+        else:
+            # (T, C) -> (C, T)
+            waveform = torch.from_numpy(waveform_np.T)
 
-            return waveform, sr, duration_seconds
-        except Exception as e:
-            logger.error(f"Failed to load audio from {audio_source}: {e}")
-            raise
+        duration_seconds = float(waveform_np.shape[0]) / float(sr)
+        return waveform, int(sr), duration_seconds
 
     def _process_audio(self, waveform: torch.Tensor, sr: int) -> torch.Tensor:
         """Process audio: convert to mono, resample, apply augmentation"""
@@ -300,7 +342,7 @@ class ViBaSpeechToTextDataset(Dataset):
 
         row = self.df.iloc[idx]
         audio_source = str(row[self.audio_col]).strip()
-        audio_source = os.path.join(row["_prefix_dir"], audio_source)
+        audio_source = self._resolve_audio_path(row["_prefix_dir"], audio_source)
 
         vie_text = str(row[self.vie_col]) if not pd.isna(row[self.vie_col]) else ""
         eng_text = str(row[self.eng_col]) if (self.eng_col in self.df.columns and not pd.isna(row[self.eng_col])) else None

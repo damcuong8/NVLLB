@@ -10,7 +10,41 @@ import argparse
 import csv
 import json
 import os
+import sys
 from collections import defaultdict
+from pathlib import Path
+
+# Thư mục gốc repo S2T (nơi đặt test_evaluation.py) — dùng resolve path CSV/checkpoint tương đối
+REPO_ROOT = Path(__file__).resolve().parent
+# File test thực tế nằm dưới Bahnar_data (không phải S2T/final_dataset/...)
+_TEST_CSV_CANDIDATES = [
+    REPO_ROOT / "Bahnar_data" / "final_dataset" / "test_csv" / "test_500.csv",
+    REPO_ROOT / "final_dataset" / "test_csv" / "test_500.csv",
+    REPO_ROOT / "Test_S2T_Bahnar" / "oneway_test.csv",
+]
+
+
+def _default_test_csv() -> str:
+    for p in _TEST_CSV_CANDIDATES:
+        if p.is_file():
+            return str(p.resolve())
+    return str(_TEST_CSV_CANDIDATES[0].resolve())
+
+
+def _resolve_data_path(path: str) -> str:
+    """Nếu path tương đối: thử CWD trước, rồi REPO_ROOT (để chạy từ bất kỳ đâu)."""
+    path = (path or "").strip()
+    if not path:
+        return path
+    if os.path.isabs(path):
+        return path
+    if os.path.isfile(path):
+        return os.path.abspath(path)
+    for base in (REPO_ROOT, REPO_ROOT / "Bahnar_data"):
+        alt = base / path
+        if alt.is_file():
+            return str(alt.resolve())
+    return path
 
 import torch
 from transformers import AutoProcessor, SeamlessM4TFeatureExtractor
@@ -425,17 +459,36 @@ def main():
     parser.add_argument(
         "--checkpoint",
         type=str,
-        default="output/checkpoints/checkpoint-4311",
+        default="output/checkpoints/checkpoint-1847",
         help="Path to local PyTorch checkpoint (.bin/.pt/.safetensors)",
     )
 
-    parser.add_argument("--test_csv", type=str, default="Test_S2T_Bahnar/test_500.csv", help="Path to test CSV")
+    parser.add_argument(
+        "--test_csv",
+        type=str,
+        default=_default_test_csv(),
+        help="Path to test CSV (default: first existing among Bahnar_data/final_dataset/..., final_dataset/..., Test_S2T_Bahnar/oneway_test.csv)",
+    )
     parser.add_argument("--audio_col", type=str, default="Audio_path", help="Column name for audio files")
     parser.add_argument("--beam_size", type=int, default=5, help="Beam size for beam search")
     parser.add_argument("--max_samples", type=int, default=500, help="Maximum samples to evaluate (None for all)")
     parser.add_argument("--batch_size", type=int, default=8, help="Batch size (typically 1 for beam search)")
     args = parser.parse_args()
-    
+
+    args.test_csv = _resolve_data_path(args.test_csv)
+    if not os.path.isfile(args.test_csv):
+        tried = "\n".join(f"    - {p}" for p in _TEST_CSV_CANDIDATES)
+        print(
+            "Error: test CSV not found.\n"
+            f"  Resolved path: {args.test_csv}\n"
+            f"  S2T repo root:  {REPO_ROOT}\n"
+            "  Default search order:\n"
+            f"{tried}\n"
+            "  Pass --test_csv=/absolute/path/to/your.csv",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     # Load config
     config = TrainingConfig(
         use_kd=False,

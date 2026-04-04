@@ -4,6 +4,7 @@ Extracted from train_kaggle.py for better modularity
 """
 
 import logging
+import os
 import time
 from typing import Optional, Dict
 from tqdm import tqdm
@@ -680,8 +681,8 @@ class CurriculumTrainer:
         metrics = self.evaluator.evaluate(
             eval_dataset_path=eval_dataset_path,
             audio_col=getattr(self.config, 'eval_audio_col', 'source'),
-            vie_col="Tiếng Việt",
-            eng_col="Tiếng Anh",
+            vie_col=getattr(self.config, 'vie_col', 'Tiếng Việt'),
+            eng_col=getattr(self.config, 'eng_col', 'Tiếng Anh'),
             batch_size=self.config.eval_batch_size,
             beam_size=beam_size,
             max_samples=max_samples,
@@ -855,32 +856,54 @@ class CurriculumTrainer:
                 )
             
             # Run periodic evaluation (only on rank 0)
-            if self._should_run_evaluation() and self.rank == 0:
+            # IMPORTANT: only evaluate on optimizer-step boundaries.
+            # Otherwise, `global_step` can stay the same across multiple micro-iterations
+            # inside a gradient-accumulation cycle, causing evaluation to run multiple times
+            # for the same `global_step`.
+            if is_last_in_ga_cycle and self._should_run_evaluation() and self.rank == 0:
                 logger.info(f"\n{'='*70}")
                 logger.info(f"Periodic evaluation at global step {self.global_step}")
                 logger.info(f"{'='*70}")
                 
-                metrics = self.run_evaluation(
-                    eval_dataset_path=self.config.eval_dataset_path,
-                    beam_size=self.config.eval_beam_size,
-                    max_samples=self.config.eval_max_samples_periodic,
-                    stage=f"{stage}_step{self.global_step}",
-                )
-                
-                # Log evaluation metrics to wandb
-                if self.config.use_wandb and metrics:
-                    eval_log_dict = {}
-                    for metric_name, metric_value in metrics.items():
-                        # Convert metric names to wandb-friendly format
-                        # e.g., 'bleu-1' -> 'eval/bleu_1', 'chrf_plus' -> 'eval/chrf_plus'
-                        wandb_key = f"eval/{metric_name.replace('-', '_')}"
-                        eval_log_dict[wandb_key] = float(metric_value)
-                    
-                    # Add metadata
-                    eval_log_dict["eval/stage"] = stage
-                    eval_log_dict["eval/global_step"] = self.global_step
-                    
-                    wandb.log(eval_log_dict, step=self.global_step)
+                eval_paths = getattr(self.config, "eval_dataset_paths", None) or []
+                if not eval_paths:
+                    logger.warning("No eval_dataset_paths configured, skipping periodic evaluation")
+                else:
+                    combine_paths = getattr(self.config, "eval_combine_paths", True)
+                    if combine_paths:
+                        metrics = self.run_evaluation(
+                            eval_dataset_path=eval_paths,
+                            beam_size=self.config.eval_beam_size,
+                            max_samples=self.config.eval_max_samples_periodic,
+                            stage=f"{stage}_step{self.global_step}",
+                        )
+                        if self.config.use_wandb and metrics:
+                            eval_log_dict = {}
+                            ds_tag = f"combined_{len(eval_paths)}files"
+                            for metric_name, metric_value in metrics.items():
+                                wandb_key = f"eval/{ds_tag}/{metric_name.replace('-', '_')}"
+                                eval_log_dict[wandb_key] = float(metric_value)
+                            eval_log_dict["eval/stage"] = stage
+                            eval_log_dict["eval/global_step"] = self.global_step
+                            wandb.log(eval_log_dict, step=self.global_step)
+                    else:
+                        for eval_path in eval_paths:
+                            metrics = self.run_evaluation(
+                                eval_dataset_path=eval_path,
+                                beam_size=self.config.eval_beam_size,
+                                max_samples=self.config.eval_max_samples_periodic,
+                                stage=f"{stage}_step{self.global_step}",
+                            )
+                            # Log evaluation metrics to wandb
+                            if self.config.use_wandb and metrics:
+                                eval_log_dict = {}
+                                ds_tag = os.path.splitext(os.path.basename(eval_path))[0]
+                                for metric_name, metric_value in metrics.items():
+                                    wandb_key = f"eval/{ds_tag}/{metric_name.replace('-', '_')}"
+                                    eval_log_dict[wandb_key] = float(metric_value)
+                                eval_log_dict["eval/stage"] = stage
+                                eval_log_dict["eval/global_step"] = self.global_step
+                                wandb.log(eval_log_dict, step=self.global_step)
         
         if self.rank == 0:
             pbar.close()

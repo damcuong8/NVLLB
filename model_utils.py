@@ -78,29 +78,17 @@ def load_pretrained_model(config: TrainingConfig):
     if 'RANK' in os.environ:
         rank = int(os.environ['RANK'])
     
-    # Check if model exists locally
-    local_model_path = config.model_name_or_path
-    
     # Load pretrained weights using from_pretrained()
-    logger.info(f"Loading pretrained weights from {local_model_path}")
-    try:
-        model = SeamlessM4Tv2ForSpeechToText.from_pretrained(
-            local_model_path,
-            config=model_config,
-            local_files_only=True,
-            low_cpu_mem_usage=False,
-        )
-    except Exception as e:
-        logger.error(f"Failed to load model from {local_model_path}: {e}")
-        logger.info("Attempting to load directly from HuggingFace...")
-        model = SeamlessM4Tv2ForSpeechToText.from_pretrained(
-            config.hf_repo_id,
-            config=model_config,
-            cache_dir="hf_models/X-Text-seamless-m4t-v2-large/",
-            token=os.getenv("HF_TOKEN"),
-            low_cpu_mem_usage=False,
-        )
-    model.tie_weights()
+    logger.info("Loading pretrained weights!")
+    hf_token = os.getenv("HF_TOKEN") or None
+
+    model = SeamlessM4Tv2ForSpeechToText.from_pretrained(
+        config.hf_repo_id,
+        config=model_config,
+        cache_dir="hf_models/seamless-m4t-v2-large/",
+        token=hf_token,
+        low_cpu_mem_usage=False,
+    )
     
     # DEBUG: Verify config values in loaded model
     logger.info("="*80)
@@ -127,17 +115,16 @@ def load_pretrained_model(config: TrainingConfig):
 
     teacher_model = None
     if config.use_kd:
-        logger.info("Loading teacher model directly from HuggingFace...")
+        logger.info("Loading teacher model!")
+        hf_token = os.getenv("HF_TOKEN") or None
         teacher_model = SeamlessM4Tv2ForTextToText.from_pretrained(
             config.hf_repo_id,
             config=model_config,
-            cache_dir="hf_models/X-Text-seamless-m4t-v2-large/",
-            token=os.getenv("HF_TOKEN"),
+            cache_dir="hf_models/seamless-m4t-v2-large/",
+            token=hf_token,
             low_cpu_mem_usage=False,
         )
-        logger.info(f"✓ Teacher model loaded from HuggingFace")
-
-        teacher_model.tie_weights()
+        logger.info(f"✓ Teacher model loaded!")
 
     return model, model_config, teacher_model
 

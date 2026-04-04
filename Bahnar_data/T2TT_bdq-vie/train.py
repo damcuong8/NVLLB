@@ -67,6 +67,16 @@ from transformers import TrainerCallback
 import torch.nn.functional as F
 from train_callback import MTMetricsCallback
 from collections import Counter
+from train_utils import (
+    ForceBatchSizeCallback as SharedForceBatchSizeCallback,
+    DDPStaticGraphCallback as SharedDDPStaticGraphCallback,
+    load_env_file,
+    login_wandb,
+    load_json_config,
+    get_torch_dtype,
+    create_training_args,
+    print_training_info,
+)
 
 
 def get_top_bahnar_token_ids(tokenizer, texts, min_freq=10, top_k=None):
@@ -217,7 +227,7 @@ class KDSFTTrainer(SFTTrainer):
         self.kd_alpha = kd_alpha
         self.kd_temperature = kd_temperature
         
-        if self.teacher_model:
+        if self.teacher_model is not None:
             self.teacher_model.eval()
             print(f"   🎓 KD Enabled: alpha={kd_alpha}, temperature={kd_temperature}")
 
@@ -348,69 +358,19 @@ class UnslothMedicalMTTrainer:
 
     def _load_env(self):
         """Load biến môi trường từ file .env nếu có."""
-        env_path = Path(".env")
-        if not env_path.exists():
-            return
-        for line in env_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            key = key.strip()
-            value = value.strip().strip('"').strip("'")
-            if key and key not in os.environ:
-                os.environ[key] = value
+        load_env_file()
 
     def _login_wandb(self):
         """Đăng nhập Weights & Biases từ biến môi trường WANDB_API_KEY."""
-        try:
-            import wandb
-        except Exception as exc:  # pragma: no cover - cảnh báo thiếu phụ thuộc
-            print(f"⚠️ wandb chưa cài, bỏ qua login ({exc})")
-            return
-
-        api_key = os.environ.get("WANDB_API_KEY")
-        if not api_key:
-            print("⚠️ Không tìm thấy WANDB_API_KEY trong env/.env, bỏ qua login")
-            return
-        try:
-            wandb.login(key=api_key)
-            print("✅ Đã login W&B từ WANDB_API_KEY")
-        except Exception as exc:
-            print(f"⚠️ W&B login thất bại: {exc}")
+        login_wandb()
 
     def _load_config(self, config_path: str) -> Dict:
         """Load cấu hình từ file JSON"""
-        config_file = Path(config_path)
-        if not config_file.exists():
-            raise FileNotFoundError(f"Config file not found: {config_path}")
-        
-        with open(config_file, 'r', encoding='utf-8') as f:
-            config = json.load(f)
-        
-        print(f"✅ Đã load config từ {config_path}")
-
-        # Thiết lập cache dir cho HuggingFace nếu được cấu hình
-        cache_dir = config.get("cache_dir")
-        if cache_dir:
-            cache_path = (Path(config_path).parent / cache_dir).resolve()
-            cache_path.mkdir(parents=True, exist_ok=True)
-            os.environ.setdefault("HF_HOME", str(cache_path))
-            os.environ.setdefault("TRANSFORMERS_CACHE", str(cache_path))
-            os.environ.setdefault("HF_DATASETS_CACHE", str(cache_path / "datasets"))
-            print(f"📁 Model cache dir: {cache_path}")
-
-        return config
+        return load_json_config(config_path, setup_cache_env=True)
 
     def _get_dtype(self) -> torch.dtype:
         """Chuyển đổi dtype string sang torch.dtype"""
-        dtype_str = self.config["model"].get("dtype", "float32")
-        dtype_map = {
-            "float32": torch.float32,
-            "float16": torch.float16,
-            "bfloat16": torch.bfloat16,
-        }
-        return dtype_map.get(dtype_str, torch.float32)
+        return get_torch_dtype(self.config)
 
     def load_model(self):
         """Load model với Unsloth và cấu hình LoRA từ config"""
@@ -459,7 +419,7 @@ class UnslothMedicalMTTrainer:
             use_gradient_checkpointing=lora_config["use_gradient_checkpointing"],
             random_state=lora_config["random_state"],
             use_rslora=lora_config["use_rslora"],
-            loftq_config=lora_config["loftq_config"],
+            loftq_config=lora_config.get("loftq_config") or {},
         )
 
         # ===== Làm embed_tokens trainable full (config qua lora.train_full_embed_tokens) =====
@@ -573,97 +533,11 @@ class UnslothMedicalMTTrainer:
 
     def _create_training_args(self) -> SFTConfig:
         """Tạo training arguments từ config"""
-        model_config = self.config["model"]
-        training_config = self.config["training"]
-        per_device_batch = training_config.get(
-            "batch_size", training_config.get("per_gpu_batch_size")
-        )
-        if per_device_batch is None:
-            raise ValueError("Config missing 'batch_size' or 'per_gpu_batch_size'")
-        
-        # Đọc per_device_eval_batch_size riêng, fallback về per_device_batch nếu không có
-        per_device_eval_batch = training_config.get(
-            "per_device_eval_batch_size", per_device_batch
-        )
-        
-        # Đọc gradient_accumulation_steps với default là 1
-        gradient_accumulation_steps = training_config.get("gradient_accumulation_steps", 1)
-        
-        # Debug print để xác nhận giá trị
-        print(f"\n   📊 Training Config Values:")
-        print(f"   - per_device_train_batch_size: {per_device_batch}")
-        print(f"   - per_device_eval_batch_size: {per_device_eval_batch}")
-        print(f"   - gradient_accumulation_steps: {gradient_accumulation_steps}")
-
-        # TRL defaults eos_token to "<EOS_TOKEN>" which is not in Qwen vocab.
-        # Force using tokenizer's EOS to avoid validation error.
-        eos_token = getattr(self.tokenizer, "eos_token", None)
-        eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
-        print(f"eos_token: {eos_token}")
-        if eos_token is None:
-            raise ValueError("Tokenizer is missing eos_token; cannot build SFTConfig")
-        if eos_token_id is None:
-            raise ValueError("Tokenizer is missing eos_token_id; cannot build SFTConfig")
-
-        
-        return SFTConfig(
-            output_dir=training_config["output_dir"],
-            num_train_epochs=training_config["num_train_epochs"],
-            per_device_train_batch_size=per_device_batch,
-            per_device_eval_batch_size=per_device_eval_batch,
-            gradient_accumulation_steps=gradient_accumulation_steps,
-            warmup_ratio=training_config["warmup_ratio"],
-            learning_rate=training_config["learning_rate"],
-            auto_find_batch_size=False,
-            bf16=training_config["bf16"],
-            logging_steps=training_config["logging_steps"],
-            eval_strategy=training_config["eval_strategy"],
-            eval_steps=training_config["eval_steps"],
-            save_strategy=training_config["save_strategy"],
-            save_steps=training_config["save_steps"],
-            save_total_limit=training_config["save_total_limit"],
-            dataloader_num_workers=training_config["dataloader_num_workers"],
-            dataloader_prefetch_factor=training_config["dataloader_prefetch_factor"],
-            optim=training_config["optim"],
-            weight_decay=training_config["weight_decay"],
-            lr_scheduler_type=training_config["lr_scheduler_type"],
-            seed=training_config["seed"],
-            report_to=training_config["report_to"],
-            run_name=training_config["run_name"],
-            max_length=model_config["max_seq_length"],
-            packing=training_config["packing"],
-            remove_unused_columns=training_config["remove_unused_columns"],
-            eos_token="<|im_end|>",
-            torch_compile=training_config["torch_compile"],
-            # Set ddp_find_unused_parameters to False to avoid DDP issues with gradient checkpointing
-            # This works better with static graph
-            ddp_find_unused_parameters=False,
-        )
+        return create_training_args(self.config, self.tokenizer)
 
     def _print_training_info(self, train_dataset, eval_dataset):
         """In thông tin huấn luyện"""
-        training_config = self.config["training"]
-        per_device_batch = training_config.get(
-            "batch_size", training_config.get("per_gpu_batch_size")
-        )
-        # Số tiến trình / GPU khi chạy với Accelerate/torchrun
-        world_size = 1
-        if torch.distributed.is_available() and torch.distributed.is_initialized():
-            world_size = torch.distributed.get_world_size()
-        
-        print(f"\n{'='*70}")
-        print(f"📊 THÔNG TIN HUẤN LUYỆN")
-        print("="*70)
-        print(f"   Train samples: {len(train_dataset)}")
-        print(f"   Val samples: {len(eval_dataset)}")
-        print(f"   Epochs: {training_config['num_train_epochs']}")
-        print(f"   Batch size (per device): {per_device_batch}")
-        print(f"   Gradient accumulation: {training_config['gradient_accumulation_steps']}")
-        print(f"   World size (num processes): {world_size}")
-        print(f"   Effective batch size: {per_device_batch * training_config['gradient_accumulation_steps'] * world_size}")
-        print(f"   Learning rate: {training_config['learning_rate']}")
-        print(f"   Warmup ratio: {training_config['warmup_ratio']}")
-        print(f"   Output dir: {training_config['output_dir']}")
+        print_training_info(self.config, train_dataset, eval_dataset)
 
     def train(self, resume_from_checkpoint=None, load_weights_from_checkpoint=None):
         """
@@ -692,7 +566,8 @@ class UnslothMedicalMTTrainer:
 
         # Nếu bật KD, dùng thêm cột tiếng Anh làm teacher_column
         kd_config = self.config.get("knowledge_distillation", {})
-        teacher_column = "Tiếng Anh" if kd_config.get("enabled", False) else None
+        kd_enabled = bool(kd_config.get("enabled", False))
+        teacher_column = "Tiếng Anh" if kd_enabled else None
 
         max_train_samples = data_config.get("max_train_samples")  # None = full data; int = subset
         if max_train_samples is not None:
@@ -706,6 +581,7 @@ class UnslothMedicalMTTrainer:
             direction="ba2vi",
             max_seq_length=max_seq_length,
             max_lines=max_train_samples,
+            kd_enabled=kd_enabled,
         )
         eval_dataset = BidirectionalDataset(
             data_config["val_csv_path"],
@@ -715,6 +591,7 @@ class UnslothMedicalMTTrainer:
             teacher_column=teacher_column,
             direction="ba2vi",
             max_seq_length=max_seq_length,
+            kd_enabled=kd_enabled,
         )
 
         data_collator = QwenChatCollator(self.tokenizer, max_seq_length=max_seq_length)
@@ -740,7 +617,7 @@ class UnslothMedicalMTTrainer:
         # Create trainer với các callback kỹ thuật, KHÔNG gắn metrics_callback
         callbacks = []
         # Thêm callback để force override batch size (chạy trong on_train_begin)
-        callbacks.append(ForceBatchSizeCallback(
+        callbacks.append(SharedForceBatchSizeCallback(
             per_device_batch_size=per_device_batch,
             per_device_eval_batch_size=per_device_eval_batch,
             gradient_accumulation_steps=gradient_accumulation_steps
@@ -749,7 +626,7 @@ class UnslothMedicalMTTrainer:
         if self.config.get("knowledge_distillation", {}).get("enabled", False) and self.teacher_model is not None:
             callbacks.append(UnslothReturnLogitsCallback())
         if torch.distributed.is_initialized() or (torch.distributed.is_available() and torch.cuda.device_count() > 1):
-            callbacks.append(DDPStaticGraphCallback())
+            callbacks.append(SharedDDPStaticGraphCallback())
         
         # Determine which trainer class to use
         trainer_cls = DynamicSFTTrainer

@@ -15,8 +15,6 @@ class DynamicBatchSampler(BatchSampler):
     mode="bucket" — gom các sample cùng file (source_id) vào cùng bucket,
                     shuffle trong bucket, rồi pack theo max_tokens.
     mode="random" — trộn ngẫu nhiên toàn bộ dataset, pack theo max_tokens.
-
-    Cả hai chế độ đều ép kích thước batch là bội số của 8.
     """
 
     MODES = ("bucket", "random")

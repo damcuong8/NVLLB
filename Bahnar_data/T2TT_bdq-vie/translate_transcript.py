@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 """
 Script dịch toàn bộ file CSV trong một thư mục sử dụng model đã fine-tune.
@@ -46,14 +47,47 @@ MAX_SEQ_LENGTH = 32768
 # Pattern file CSV trong thư mục
 CSV_GLOB = "*.csv"
 
+# True: luôn chạy model và ghi đè cột Translation (và file CSV).
+# False: chỉ bỏ qua file khi đã có cột Translation và mọi dòng đều có bản dịch không rỗng.
+OVERWRITE_TRANSLATION = True
+
+TRANSLATION_COL = "Translation"
+
+# Số beams cho beam search (mặc định: 1 = greedy)
+NUM_BEAMS = 5
+
+
+def _csv_translation_complete(csv_file: Path) -> bool:
+    """
+    True khi CSV có header cột Translation và không có dòng nào để trống/NaN/chỉ whitespace.
+    File 0 dòng dữ liệu → False (cần chạy lại).
+    """
+    try:
+        # skip_blank_lines=False: giữ dòng chỉ có whitespace (mặc định True sẽ nuốt mất dòng đó).
+        df = pd.read_csv(
+            csv_file,
+            usecols=[TRANSLATION_COL],
+            skip_blank_lines=False,
+        )
+    except (ValueError, pd.errors.ParserError, TypeError):
+        return False
+    if df.empty:
+        return False
+    col = df[TRANSLATION_COL]
+    is_na = col.isna()
+    is_blank_str = col.map(lambda x: isinstance(x, str) and not x.strip())
+    return not (is_na | is_blank_str).any()
+
 
 def run_translate(
     input_folder: str,
+    num_beams: int = NUM_BEAMS,
     model_dir: str = MODEL_DIR,
     src_column: str = SRC_COLUMN,
     batch_size: int = BATCH_SIZE,
     max_seq_length: int = MAX_SEQ_LENGTH,
     cache_dir: str | None = None,
+    overwrite_translation: bool = OVERWRITE_TRANSLATION,
 ) -> dict:
     """
     Dịch toàn bộ file CSV trong thư mục, thêm cột Translation vào mỗi file (ghi đè file gốc).
@@ -64,19 +98,21 @@ def run_translate(
         src_column: Tên cột chứa transcript Bahnar cần dịch.
         batch_size: Batch size khi chạy inference.
         max_seq_length: Độ dài sequence tối đa.
+        overwrite_translation: Nếu False, chỉ bỏ qua khi đã có cột Translation và mọi dòng
+            đều có giá trị không rỗng; thiếu cột hoặc có ô trống thì vẫn dịch lại.
 
     Returns:
-        dict với keys: success_count, error_count.
+        dict với keys: success_count, error_count, skipped_count.
     """
     input_path = Path(input_folder)
     if not input_path.exists() or not input_path.is_dir():
         print(f"❌ Error: Thư mục không tồn tại: {input_folder}")
-        return {"success_count": 0, "error_count": 0}
+        return {"success_count": 0, "error_count": 0, "skipped_count": 0}
 
     csv_files = sorted(input_path.glob(CSV_GLOB))
     if not csv_files:
         print(f"⚠️  Không tìm thấy file CSV nào trong: {input_folder}")
-        return {"success_count": 0, "error_count": 0}
+        return {"success_count": 0, "error_count": 0, "skipped_count": 0}
 
     print(f"📂 Tìm thấy {len(csv_files)} file CSV trong {input_folder}")
 
@@ -97,21 +133,26 @@ def run_translate(
 
     success_count = 0
     error_count = 0
+    skipped_count = 0
 
     for i, csv_file in enumerate(csv_files, 1):
         print(f"\n[{i}/{len(csv_files)}] 📄 Processing: {csv_file.name}")
 
-        try:
-            df_head = pd.read_csv(csv_file, nrows=1)
-        except Exception as e:
-            print(f"❌ Không đọc được file {csv_file.name} để kiểm tra cột: {e}")
-            error_count += 1
-            continue
-
-        if "Translationsss" in df_head.columns:
-            print(f"🔁 Bỏ qua {csv_file.name} vì đã có cột 'Translation'")
-            success_count += 1
-            continue
+        if not overwrite_translation:
+            try:
+                complete = _csv_translation_complete(csv_file)
+            except Exception as e:
+                print(f"❌ Không đọc được file {csv_file.name} để kiểm tra Translation: {e}")
+                error_count += 1
+                continue
+            if complete:
+                print(
+                    f"⏭️  Bỏ qua {csv_file.name} "
+                    f"(cột {TRANSLATION_COL} đủ, không có dòng rỗng)"
+                )
+                skipped_count += 1
+                continue
+            print(f"   ↳ Dịch lại: thiếu cột {TRANSLATION_COL} hoặc còn dòng rỗng")
 
         try:
             inferencer.translate_csv(
@@ -119,6 +160,7 @@ def run_translate(
                 output_csv=str(csv_file),
                 src_column=src_column,
                 batch_size=batch_size,
+                num_beams=num_beams,
             )
             success_count += 1
         except Exception as e:
@@ -129,11 +171,17 @@ def run_translate(
     print("\n" + "="*50)
     print("🎉 HOÀN TẤT!")
     print(f"✅ Thành công: {success_count} files")
+    if skipped_count > 0:
+        print(f"⏭️  Bỏ qua (giữ bản dịch cũ): {skipped_count} files")
     if error_count > 0:
         print(f"❌ Thất bại: {error_count} files")
     print("="*50)
 
-    return {"success_count": success_count, "error_count": error_count}
+    return {
+        "success_count": success_count,
+        "error_count": error_count,
+        "skipped_count": skipped_count,
+    }
 
 
 def main():
@@ -151,6 +199,22 @@ def main():
                         help="Batch size khi dịch")
     parser.add_argument("--max-seq-length", type=int, default=MAX_SEQ_LENGTH,
                         help="Độ dài sequence tối đa")
+    parser.add_argument(
+        "--cache-dir",
+        type=str,
+        default="",
+        help="HuggingFace cache dir (HF_HOME/TRANSFORMERS_CACHE). Nếu để trống sẽ dùng mặc định trong inference.py",
+    )
+    parser.add_argument(
+        "--overwrite-translation",
+        action=argparse.BooleanOptionalAction,
+        default=OVERWRITE_TRANSLATION,
+        help=(
+            "Ghi đè cột Translation mỗi lần chạy (mặc định: có). "
+            "Dùng --no-overwrite-translation để chỉ bỏ qua file đã có Translation đầy đủ "
+            "(mọi dòng không rỗng); thiếu cột hoặc có ô trống vẫn dịch lại."
+        ),
+    )
 
     args = parser.parse_args()
 
@@ -163,6 +227,8 @@ def main():
         src_column=args.src_column,
         batch_size=args.batch_size,
         max_seq_length=args.max_seq_length,
+        cache_dir=(args.cache_dir or None),
+        overwrite_translation=args.overwrite_translation,
     )
 
 

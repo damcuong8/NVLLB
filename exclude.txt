@@ -1,0 +1,5 @@
+/home/uet/cuongdam/S2T/Bahnar_data/VAD_ASR_results/model_cache/
+output/checkpoints/
+/home/uet/cuongdam/S2T/Bahnar_data/T2TT_bdq-vie/model_cache/
+/home/uet/cuongdam/S2T/Bahnar_data/OCR_results/huggingface_cache/
+/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/

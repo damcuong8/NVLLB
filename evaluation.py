@@ -9,7 +9,7 @@ import sys
 import logging
 import copy
 import traceback
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 from tqdm import tqdm
 from contextlib import nullcontext
 
@@ -67,7 +67,7 @@ class Evaluator:
 
     def evaluate(
         self,
-        eval_dataset_path: str,
+        eval_dataset_path: Union[str, List[str]],
         audio_col: str = "source",
         vie_col: str = "Tiếng Việt",
         eng_col: str = "Tiếng Anh",
@@ -369,13 +369,28 @@ class Evaluator:
             print(f"{metric.upper()}: {score*100:.2f}")
         print(f"{'='*70}\n")
 
-    def _save_predictions(self, predictions: List[str], references: List[str], dataset_path: str, stage: str, step: int):
+    def _save_predictions(self, predictions: List[str], references: List[str], dataset_path: Union[str, List[str]], stage: str, step: int):
         """Save predictions to CSV."""
         try:
             output_dir = os.path.join(self.config.output_dir, "predictions")
             os.makedirs(output_dir, exist_ok=True)
-            
-            output_file = os.path.join(output_dir, f"preds_stage{stage}_step{step}.csv")
+
+            if isinstance(dataset_path, list):
+                if len(dataset_path) == 1:
+                    dataset_tag = os.path.splitext(os.path.basename(dataset_path[0]))[0]
+                else:
+                    dataset_tag = f"combined_{len(dataset_path)}files"
+            else:
+                dataset_tag = os.path.splitext(os.path.basename(dataset_path))[0]
+            stage_tag = str(stage)
+            step_suffix = f"_step{step}"
+            # Avoid duplicated "..._stepX_stepX" in filename when stage already includes step.
+            if stage_tag.endswith(step_suffix):
+                stage_tag = stage_tag[:-len(step_suffix)]
+
+            output_file = os.path.join(
+                output_dir, f"preds_{dataset_tag}_stage{stage_tag}_step{step}.csv"
+            )
             
             df = pd.DataFrame({
                 "reference": references,

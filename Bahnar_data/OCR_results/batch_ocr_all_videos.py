@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Batch OCR for all videos under TXTImages (each subdir of kaggle_output = one video).
-Saves results to OCR_Vie/{video_name}.csv
+Batch OCR for all videos: mỗi thư mục con của kaggle_output = một video.
+Ảnh phụ đề: chỉ một nguồn — nếu có cả TXTImages và RGBImages thì chỉ dùng RGBImages; chỉ có một thì dùng thư mục đó.
+Kết quả: OCR_Vie/{video_name}.csv — tiến độ ghi vào một file JSON duy nhất theo out-dir.
 """
 
 import argparse
@@ -22,19 +23,23 @@ from rapidfuzz import fuzz
 from chandra.model.hf import generate_hf
 from chandra.model.schema import BatchInputItem
 from chandra.output import parse_markdown
+from chandra.settings import settings
+
 
 # ----------------- CONFIG -----------------
 OCR_RESULTS_ROOT = Path("/home/uet/cuongdam/S2T/Bahnar_data/OCR_results")
 # Cache Hugging Face / transformers downloads (models, tokenizer) under OCR_results
 HF_MODEL_CACHE_DIR = OCR_RESULTS_ROOT / "huggingface_cache"
-# Folder chứa các file JSON theo dõi tiến độ OCR
+MODEL_CHECKPOINT = "datalab-to/chandra"
+TORCH_ATTN = "sdpa"
+# Folder chứa file JSON theo dõi tiến độ OCR (một file / lần chạy theo out-dir)
 OCR_PROGRESS_DIR = OCR_RESULTS_ROOT / "OCR_progress"
 
-DATE_TAG = "22_03_2026"
+DATE_TAG = "yt_vtv5_playlist_1000"
 INPUT_DIR = Path(f"/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/bahnar_processed_{DATE_TAG}")
 OUTPUT_BASE_DIR = OCR_RESULTS_ROOT / f"OCR_Vie_txt_{DATE_TAG}"
-BATCH_SIZE = 1  # Tăng batch size vì ảnh đã fixed crop, cùng kích thước
-NUM_WORKERS = 4  # Số luồng CPU để load ảnh song song
+BATCH_SIZE = 64  # Tăng batch size vì ảnh đã fixed crop, cùng kích thước
+NUM_WORKERS = 8  # Số luồng CPU để load ảnh song song
 MAX_WIDTH = 768  # Max width for resizing images
 PROMPT_TYPE = "ocr"
 MAX_NEW_TOKENS = 80
@@ -45,7 +50,6 @@ Rules:
 - OUTPUT ONLY the extracted text (no HTML, JSON, tags, metadata, or descriptions).
 - Preserve original characters, case, punctuation, and Vietnamese diacritics.
 - Do not infer or add missing words.
-- If no text is present, return an empty string.
 """.strip()
 
 
@@ -58,10 +62,17 @@ def _progress_file(out_dir: Path) -> Path:
     return OCR_PROGRESS_DIR / f"{tag}_progress.json"
 
 
-def _video_progress_file(video_name: str) -> Path:
-    """File JSON riêng cho từng video (lưu step-level detail)."""
-    OCR_PROGRESS_DIR.mkdir(parents=True, exist_ok=True)
-    return OCR_PROGRESS_DIR / f"{video_name}.json"
+def _normalize_video_progress_entry(raw) -> dict:
+    """Chuẩn hóa một mục trong video_steps (phẳng hoặc format cũ có key 'steps')."""
+    if not isinstance(raw, dict):
+        return {}
+    if "steps" in raw and isinstance(raw["steps"], dict):
+        out = dict(raw["steps"])
+        for k, v in raw.items():
+            if k != "steps":
+                out[k] = v
+        return out
+    return dict(raw)
 
 
 def load_ocr_progress(out_dir: Path):
@@ -77,7 +88,7 @@ def load_ocr_progress(out_dir: Path):
 
 
 def save_ocr_progress(out_dir: Path, completed: list, failed: list, video_steps: dict):
-    """Ghi progress tổng ra JSON."""
+    """Ghi toàn bộ log tiến độ (mọi video) vào một file JSON; ghi atomic + fsync sau mỗi lần."""
     pf = _progress_file(out_dir)
     OCR_PROGRESS_DIR.mkdir(parents=True, exist_ok=True)
     data = {
@@ -89,78 +100,54 @@ def save_ocr_progress(out_dir: Path, completed: list, failed: list, video_steps:
         "video_steps": video_steps,
         "timestamp": time.time(),
     }
-    with open(pf, "w", encoding="utf-8") as f:
+    tmp = pf.with_suffix(".json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(pf)
     print(f"💾 Progress đã lưu: {len(completed)} xong, {len(failed)} lỗi → {pf.name}")
 
 
-def save_video_progress(video_name: str, steps: dict, extra: dict = None):
-    """Ghi file JSON riêng cho một video (bước ocr, clean, số rows…)."""
-    vf = _video_progress_file(video_name)
-    data = {"video": video_name, "steps": steps, "timestamp": time.time()}
-    if extra:
-        data.update(extra)
-    with open(vf, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-
-
-def load_video_progress(video_name: str):
-    """Đọc file JSON riêng của video. Trả về dict hoặc None."""
-    vf = _video_progress_file(video_name)
+def my_load_model():
     try:
-        if vf.exists():
-            with open(vf, "r", encoding="utf-8") as f:
-                return json.load(f)
-    except Exception:
-        pass
-    return None
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+    except ImportError:
+        raise ImportError(
+            "HuggingFace backend requires additional dependencies. "
+            "Install with: pip install chandra-ocr[hf]"
+        )
 
-
-def my_load_model(device: str = None, dtype: str = None):
-    """
-    Load model giống như my_load_model() trong OCR_vi.ipynb
-    """
-    HF_MODEL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    # Hub/tokenizer dùng cùng cây cache (tránh tải lại vào ~/.cache khi có thể)
-    os.environ.setdefault("HF_HOME", str(HF_MODEL_CACHE_DIR))
-
-    import torch
-    from transformers import Qwen3VLForConditionalGeneration, Qwen3VLProcessor
-    from chandra.settings import Settings
-
-    # Set environment variables nếu được chỉ định
-    if device:
-        os.environ["TORCH_DEVICE"] = device
-    if dtype:
-        os.environ["TORCH_DTYPE"] = dtype
-
-    settings = Settings()
-    cache_dir = str(HF_MODEL_CACHE_DIR)
-    
     device_map = "auto"
     if settings.TORCH_DEVICE:
         device_map = {"": settings.TORCH_DEVICE}
 
+    HF_MODEL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache_dir = str(HF_MODEL_CACHE_DIR)
+
     kwargs = {
         "dtype": torch.bfloat16,
         "device_map": device_map,
+        "cache_dir": cache_dir,
     }
-    if settings.TORCH_ATTN:
-        kwargs["attn_implementation"] = settings.TORCH_ATTN
+    if TORCH_ATTN:
+        kwargs["attn_implementation"] = TORCH_ATTN
 
-    model = Qwen3VLForConditionalGeneration.from_pretrained(
-        settings.MODEL_CHECKPOINT, cache_dir=cache_dir, **kwargs
+    model = AutoModelForImageTextToText.from_pretrained(
+        MODEL_CHECKPOINT, **kwargs
     )
     model = model.eval()
-    processor = Qwen3VLProcessor.from_pretrained(
-        settings.MODEL_CHECKPOINT, cache_dir=cache_dir
+    processor = AutoProcessor.from_pretrained(
+        MODEL_CHECKPOINT, cache_dir=cache_dir
     )
+    processor.tokenizer.padding_side = "left"
     model.processor = processor
     return model
 
 
 def find_all_txtimage_dirs(kaggle_dir):
-    """Find all video dirs: each direct subdir of kaggle_output is a video (images from TXTImages tree)."""
+    """Mỗi thư mục con trực tiếp của kaggle_output = một video (ảnh theo quy tắc TXT/RGB trong _pick_subtitle_image_roots)."""
     k = Path(kaggle_dir)
     if not k.is_dir():
         return []
@@ -200,102 +187,145 @@ def load_image_item(fp):
     except Exception as e:
         return None, fp, str(e)
 
+
+_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".tiff")
+
+
+def _ocr_result_row(file, *, text="", raw_markdown="", error=""):
+    return {"file": file, "text": text, "raw_markdown": raw_markdown, "error": error}
+
+
+def _should_skip_existing_csv(output_csv: Path, video_name: str, *, force: bool) -> bool:
+    """True = bỏ qua OCR (CSV đã có dữ liệu hợp lệ)."""
+    if force or not output_csv.exists():
+        return False
+    if output_csv.stat().st_size == 0:
+        print(f"⚠️  File {video_name}.csv exists but is empty, will re-run OCR")
+        return False
+    try:
+        df_check = pd.read_csv(output_csv)
+    except Exception as e:
+        print(f"⚠️  File {video_name}.csv exists but cannot be read ({e}), will re-run OCR")
+        return False
+    if len(df_check) > 0:
+        print(
+            f"⚠️  Skipped {video_name} (already exists with {len(df_check)} rows, use --force to re-run)"
+        )
+        return True
+    print(f"⚠️  File {video_name}.csv exists but has no data rows, will re-run OCR")
+    return False
+
+
+def _pick_subtitle_image_roots(video_dir: Path) -> list:
+    """Chọn đúng một gốc ảnh: có cả TXTImages và RGBImages → chỉ RGBImages; chỉ một → thư mục đó.
+
+    Thử theo thứ tự: subtitle_images/… rồi TXTImages/RGBImages ngay dưới video.
+    """
+    base = Path(video_dir)
+    for txt_root, rgb_root in (
+        (base / "subtitle_images" / "TXTImages", base / "subtitle_images" / "RGBImages"),
+        (base / "TXTImages", base / "RGBImages"),
+    ):
+        has_txt = txt_root.is_dir()
+        has_rgb = rgb_root.is_dir()
+        if has_rgb and has_txt:
+            return [rgb_root]
+        if has_rgb:
+            return [rgb_root]
+        if has_txt:
+            return [txt_root]
+    return []
+
+
+def _collect_image_paths(video_dir) -> list:
+    """Thu thập ảnh từ một nguồn (quy tắc TXT vs RGB ở _pick_subtitle_image_roots); không có thư mục chuẩn thì quét cả cây."""
+    roots = _pick_subtitle_image_roots(Path(video_dir))
+    paths = []
+    if roots:
+        for root in roots:
+            for r, _, filenames in os.walk(root):
+                for fn in filenames:
+                    if fn.lower().endswith(_IMAGE_SUFFIXES):
+                        paths.append(os.path.join(r, fn))
+    else:
+        for r, _, filenames in os.walk(video_dir):
+            for fn in filenames:
+                if fn.lower().endswith(_IMAGE_SUFFIXES):
+                    paths.append(os.path.join(r, fn))
+    return sorted(set(paths))
+
+
+def _load_batch_parallel(batch_paths: list, num_workers: int):
+    """Đọc ảnh song song; trả về (batch_inputs, valid_files, error_rows)."""
+    batch_inputs, valid_files, error_rows = [], [], []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
+        loaded = list(executor.map(load_image_item, batch_paths))
+    for item, fp, err in loaded:
+        if err:
+            print(f"Lỗi đọc file {fp}: {err}")
+            error_rows.append(_ocr_result_row(fp, error=err))
+        else:
+            batch_inputs.append(item)
+            valid_files.append(fp)
+    return batch_inputs, valid_files, error_rows
+
+
+def _generation_raw_text(out) -> str:
+    return out.raw if hasattr(out, "raw") else str(out)
+
+
+def _run_batch_inference(batch_inputs, model, valid_files: list, batch_index: int) -> list:
+    batch_outs = generate_hf(batch_inputs, model, max_output_tokens=MAX_NEW_TOKENS)
+    if not isinstance(batch_outs, (list, tuple)):
+        batch_outs = [batch_outs]
+    if len(batch_outs) != len(valid_files):
+        print(
+            f"⚠️  Cảnh báo: Gửi {len(valid_files)} ảnh nhưng nhận {len(batch_outs)} kết quả tại batch {batch_index}."
+        )
+        return [_ocr_result_row(fp, error="Mismatch input/output count") for fp in valid_files]
+    rows = []
+    for fp, out in zip(valid_files, batch_outs):
+        md = _generation_raw_text(out)
+        rows.append(_ocr_result_row(fp, text=parse_markdown(md), raw_markdown=md))
+    return rows
+
+
 def ocr_single_video(txt_dir, model, video_name, output_dir, batch_size, *, force=False, num_workers=NUM_WORKERS):
-    """OCR all images in a single TXTImages directory.
+    """OCR tất cả ảnh trong nguồn đã chọn (chỉ RGB nếu có cả TXT và RGB).
 
     Returns:
         True  — đã xử lý thành công (hoặc đã skip vì CSV hợp lệ)
         False — không có ảnh hoặc gặp lỗi nghiêm trọng
     """
     output_csv = output_dir / f"{video_name}.csv"
+    if _should_skip_existing_csv(output_csv, video_name, force=force):
+        return True
 
-    # Check if file exists and is valid (not empty and has data)
-    if output_csv.exists() and not force:
-        if output_csv.stat().st_size == 0:
-            print(f"⚠️  File {video_name}.csv exists but is empty, will re-run OCR")
-        else:
-            try:
-                df_check = pd.read_csv(output_csv)
-                if len(df_check) > 0:
-                    print(f"⚠️  Skipped {video_name} (already exists with {len(df_check)} rows, use --force to re-run)")
-                    return True
-                else:
-                    print(f"⚠️  File {video_name}.csv exists but has no data rows, will re-run OCR")
-            except Exception as e:
-                print(f"⚠️  File {video_name}.csv exists but cannot be read ({e}), will re-run OCR")
-    
-    # Gather image files
-    files = []
-    for root, _, filenames in os.walk(txt_dir):
-        for fn in filenames:
-            if fn.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".tiff")):
-                files.append(os.path.join(root, fn))
-    files = sorted(files)
-    
+    files = _collect_image_paths(txt_dir)
     if not files:
         print(f"⚠️  No images found in {txt_dir}")
         return False
-    
+
     print(f"\nProcessing: {video_name} ({len(files)} images)")
-    
-    # Batch processing với parallel loading
     results = []
     n_batches = math.ceil(len(files) / batch_size)
-    
+
     for i in tqdm(range(n_batches), desc=f"Batches ({video_name})"):
-        batch_files_paths = files[i * batch_size:(i + 1) * batch_size]
-        batch_inputs = []
-        valid_files = []
-        
-        # LOAD ẢNH SONG SONG (Parallel I/O)
-        # Thay vì vòng lặp for đơn thuần, dùng ThreadPool để đọc đĩa nhanh hơn
-        with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
-            # map trả về iterator theo đúng thứ tự của list đầu vào
-            loaded_results = list(executor.map(load_image_item, batch_files_paths))
-        
-        # Gom kết quả load
-        for item, fp, err in loaded_results:
-            if err:
-                print(f"Lỗi đọc file {fp}: {err}")
-                results.append({"file": fp, "text": "", "raw_markdown": "", "error": err})
-            else:
-                batch_inputs.append(item)
-                valid_files.append(fp)
-        
+        batch_paths = files[i * batch_size : (i + 1) * batch_size]
+        batch_inputs, valid_files, load_err_rows = _load_batch_parallel(batch_paths, num_workers)
+        results.extend(load_err_rows)
         if not batch_inputs:
             continue
-        
-        # RUN INFERENCE (GPU)
         try:
-            batch_outs = generate_hf(batch_inputs, model, max_output_tokens=MAX_NEW_TOKENS)
-            
-            # Xử lý nếu output không phải list (trường hợp batch=1 hoặc thư viện trả về object lẻ)
-            if not isinstance(batch_outs, (list, tuple)):
-                batch_outs = [batch_outs]
-            
-            # Kiểm tra tính toàn vẹn (số input == số output)
-            if len(batch_outs) != len(valid_files):
-                print(f"⚠️  Cảnh báo: Gửi {len(valid_files)} ảnh nhưng nhận {len(batch_outs)} kết quả tại batch {i}.")
-                # Ghi nhận lỗi thay vì chạy lại từng ảnh (để tránh chậm)
-                for fp in valid_files:
-                    results.append({"file": fp, "text": "", "raw_markdown": "", "error": "Mismatch input/output count"})
-                continue
-            
-            # Parse kết quả
-            for fp, out in zip(valid_files, batch_outs):
-                md = out.raw if hasattr(out, "raw") else str(out)
-                text = parse_markdown(md)
-                results.append({"file": fp, "text": text, "raw_markdown": md, "error": ""})
-        
+            results.extend(_run_batch_inference(batch_inputs, model, valid_files, i))
         except Exception as e:
             print(f"❌ Lỗi model tại batch {i}: {e}")
-            # Ghi log lỗi cho cả batch để không mất dấu file nào đã fail
-            for fp in valid_files:
-                results.append({"file": fp, "text": "", "raw_markdown": "", "error": f"Model Error: {e}"})
-    
-    # Save results
+            results.extend(
+                _ocr_result_row(fp, error=f"Model Error: {e}") for fp in valid_files
+            )
+
     df = pd.DataFrame(results)
-    df.to_csv(output_csv, index=False, encoding='utf-8-sig')
+    df.to_csv(output_csv, index=False, encoding="utf-8-sig")
     print(f"✅ Saved {len(df)} rows to {output_csv}")
     return True
 
@@ -461,7 +491,7 @@ def clean_all_ocr_csvs(output_dir):
 def main():
     parser = argparse.ArgumentParser(description="Batch OCR for all videos in kaggle_output")
     parser.add_argument("--kaggle-output", type=Path, default=INPUT_DIR,
-                        help="Input directory (TXTImages base) - each subdir = one video")
+                        help="Thư mục gốc (mỗi subdir = 1 video; có cả TXT+RGB thì chỉ RGB)")
     parser.add_argument("--out-dir", type=Path, default=OUTPUT_BASE_DIR,
                         help="Output directory for CSV files")
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE,
@@ -474,8 +504,6 @@ def main():
                         help="TORCH_DEVICE (e.g. cuda:0)")
     parser.add_argument("--dtype", type=str, default="bfloat16",
                         help="TORCH_DTYPE (e.g. bfloat16, float16, float32)")
-    parser.add_argument("--reverse", default=True,
-                        help="Process videos in reverse order (useful for multi-GPU setup)")
     args = parser.parse_args()
     
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -492,10 +520,17 @@ def main():
     video_steps: dict = {}
     if prev:
         completed_videos = list(prev.get("completed_videos", []))
-        video_steps = dict(prev.get("video_steps", {}))
+        failed_videos = list(prev.get("failed_videos", []))
+        video_steps = {
+            k: _normalize_video_progress_entry(v)
+            for k, v in prev.get("video_steps", {}).items()
+        }
         already_done = set(completed_videos)
-        partial = {k: v for k, v in video_steps.items()
-                   if k not in already_done and any(v.values())}
+        partial = {
+            k: v
+            for k, v in video_steps.items()
+            if k not in already_done and any(v.values())
+        }
         print(f"\n📋 Tìm thấy tiến độ cũ:")
         print(f"   - Hoàn tất: {len(already_done)} video")
         if partial:
@@ -505,25 +540,24 @@ def main():
     # Find all video dirs
     txt_dirs = find_all_txtimage_dirs(args.kaggle_output)
 
-    # Reverse order if needed (for multi-GPU setup)
-    if args.reverse:
-        txt_dirs.reverse()
-        print(f"\n🔄 Reversed order mode enabled (runs from bottom to top)")
-
-    print(f"\nFound {len(txt_dirs)} TXTImages (video) directories")
+    print(f"\nFound {len(txt_dirs)} video directories")
 
     if not txt_dirs:
-        print("No TXTImages directories found. Exiting.")
+        print("No video directories found. Exiting.")
         return
 
-    # Lọc video chưa xong
-    txt_dirs_todo = [d for d in txt_dirs if get_video_name(d) not in already_done]
+    # Lọc video chưa xong (trừ khi --force thì chạy lại toàn bộ)
+    if args.force:
+        txt_dirs_todo = list(txt_dirs)
+        print("\n🔁 Force mode enabled: re-running all videos (ignoring completed progress)")
+    else:
+        txt_dirs_todo = [d for d in txt_dirs if get_video_name(d) not in already_done]
 
     # Show videos to process
     print(f"\nVideos to process ({len(txt_dirs_todo)}/{len(txt_dirs)}):")
     for i, txt_dir in enumerate(txt_dirs_todo, 1):
         vn = get_video_name(txt_dir)
-        prior = video_steps.get(vn, {})
+        prior = video_steps.get(vn) or {}
         tag = " (ocr✓)" if prior.get("ocr") else ""
         print(f"  {i:3d}. {vn}{tag}")
 
@@ -532,17 +566,15 @@ def main():
 
     # Load model
     print("\nLoading model...")
-    model = my_load_model(device=args.device, dtype=args.dtype)
+    model = my_load_model()
     import torch
     model = torch.compile(model)
     print("✅ torch.compile enabled")
 
-    # Process each video với per-step progress
+    # Process each video; mọi bước ghi vào một file JSON tổng
     for txt_dir in txt_dirs_todo:
         video_name = get_video_name(txt_dir)
-        prev_vp = load_video_progress(video_name)
-        steps = dict(prev_vp["steps"]) if prev_vp else {}
-        extra = {}
+        steps = _normalize_video_progress_entry(video_steps.get(video_name))
 
         # Bước 1: OCR
         if not steps.get("ocr") or args.force:
@@ -555,7 +587,6 @@ def main():
             except KeyboardInterrupt:
                 print("\n⚠️  Interrupted by user")
                 video_steps[video_name] = steps
-                save_video_progress(video_name, steps)
                 save_ocr_progress(args.out_dir, completed_videos, failed_videos, video_steps)
                 break
             except Exception as e:
@@ -573,16 +604,12 @@ def main():
                 stats = clean_ocr_csv(output_csv)
                 steps["clean"] = stats is not None
                 if stats:
-                    extra["clean_stats"] = stats
+                    steps["clean_stats"] = stats
             else:
                 steps["clean"] = False
         elif steps.get("ocr") and steps.get("clean"):
             print(f"⏭️  [{video_name}] Cleaning đã xong trước đó, bỏ qua")
 
-        # Lưu per-video JSON
-        save_video_progress(video_name, steps, extra)
-
-        # Cập nhật danh sách tổng
         video_steps[video_name] = steps
         all_ok = steps.get("ocr") and steps.get("clean")
         if all_ok:

@@ -24,11 +24,20 @@ Usage:
         --skip_vad_asr --skip_translate \\
         --vad_asr_dir /path/to/csv_with_translation \\
         --output_dir  /path/to/merged_csv
+
+    # Translate nhưng không ghi đè CSV đã có cột Translation:
+    python vad_asr_merge_pipeline.py \\
+        --skip_vad_asr --no-translate-overwrite \\
+        --vad_asr_dir /path/to/csv \\
+        --output_dir  /path/to/merged_csv \\
+        --model_dir   /path/to/t2tt_checkpoint
 """
 
 import argparse
 import sys
+import json
 from pathlib import Path
+from datetime import datetime
 
 # Thêm T2TT vào path để import translate_transcript
 T2TT_DIR = str(Path(__file__).parent.parent / "T2TT_bdq-vie")
@@ -38,13 +47,15 @@ if T2TT_DIR not in sys.path:
 
 # ==================== CONFIG MẶC ĐỊNH ====================
 # Chỉ cần đổi mã ngày, các path auto follow theo.
-DATE_TAG = "22_03_2026"
+DATE_TAG = "yt_vtv5_playlist_400"
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT_DIR = str(BASE_DIR / f"Raw_videos_data/bahnar_processed_{DATE_TAG}")
 DEFAULT_VAD_ASR_DIR = str(BASE_DIR / f"VAD_ASR_results/Master/vad_asr_output_{DATE_TAG}")
-DEFAULT_MODEL_DIR = str(BASE_DIR / "T2TT_bdq-vie/bahnar_viet_t2t/checkpoint-4074")
+DEFAULT_MODEL_DIR = str(BASE_DIR / "T2TT_bdq-vie/bahnar_viet_t2t_kd/checkpoint-2535")
 DEFAULT_MODEL_CACHE_DIR = str(BASE_DIR / "T2TT_bdq-vie/model_cache")
+# Silero VAD + fairseq2 ASR (FAIRSEQ2_CACHE_DIR) — tách khỏi cache T2TT/HF merge
+DEFAULT_ASR_CACHE_DIR = str(BASE_DIR / "VAD_ASR_results/model_cache")
 
 # VAD + ASR
 DEFAULT_BATCH_SIZE = 16
@@ -55,15 +66,66 @@ DEFAULT_DEVICE = None  # None = auto-detect
 
 # Translate
 DEFAULT_SRC_COLUMN = "transcript"
-DEFAULT_TRANSLATE_BATCH_SIZE = 16
+DEFAULT_TRANSLATE_BATCH_SIZE = 32
 DEFAULT_MAX_SEQ_LENGTH = 32768
+DEFAULT_NUM_BEAMS = 5  # beam search (1 = greedy); khớp translate_transcript.NUM_BEAMS
+# True: luôn chạy T2TT và ghi đè cột Translation. False: chỉ bỏ qua CSV đã có Translation đủ từng dòng (không rỗng).
+DEFAULT_TRANSLATE_OVERWRITE = True
 
 # Merge
 DEFAULT_SILENCE_THRESHOLD = 5.0 # seconds
 DEFAULT_MAX_TOKENS = 512 # tokens
-DEFAULT_TOKENIZER = "unsloth/Qwen3-4B"
+DEFAULT_TOKENIZER = "unsloth/Qwen3.5-4B"
 
 DEFAULT_OUTPUT_DIR = str(BASE_DIR / f"VAD_ASR_results/Translate/vad_asr_output_merged_silence{DEFAULT_SILENCE_THRESHOLD}s_tokens{DEFAULT_MAX_TOKENS}_{DATE_TAG}")
+
+
+class TeeStream:
+    """Ghi đồng thời ra terminal và file log."""
+
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, data):
+        for stream in self.streams:
+            stream.write(data)
+        return len(data)
+
+    def flush(self):
+        for stream in self.streams:
+            stream.flush()
+
+
+def _iso_now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _load_progress(progress_path: Path) -> dict:
+    if not progress_path.exists():
+        return {"created_at": _iso_now(), "phases": {}}
+    try:
+        with open(progress_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        # Nếu file progress lỗi format thì reset để pipeline vẫn chạy được.
+        return {"created_at": _iso_now(), "phases": {}}
+
+
+def _save_progress(progress_path: Path, progress_data: dict) -> None:
+    progress_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(progress_path, "w", encoding="utf-8") as f:
+        json.dump(progress_data, f, ensure_ascii=False, indent=2)
+
+
+def _mark_phase(progress_data: dict, progress_path: Path, phase_name: str, status: str, **extra) -> None:
+    phase_data = {
+        "status": status,
+        "updated_at": _iso_now(),
+    }
+    phase_data.update(extra)
+    progress_data.setdefault("phases", {})[phase_name] = phase_data
+    progress_data["last_updated_at"] = _iso_now()
+    _save_progress(progress_path, progress_data)
 
 
 def main():
@@ -83,6 +145,27 @@ def main():
                         help=f"Thư mục CSV trung gian từ VAD+ASR (default: {DEFAULT_VAD_ASR_DIR})")
     parser.add_argument("--output_dir", default=DEFAULT_OUTPUT_DIR,
                         help=f"Thư mục CSV đầu ra sau khi gộp (default: {DEFAULT_OUTPUT_DIR})")
+    parser.add_argument(
+        "--log_file",
+        default="",
+        help=(
+            "File log pipeline. Nếu để trống sẽ tự tạo trong --output_dir "
+            "với tên pipeline_YYYYmmdd_HHMMSS.log"
+        ),
+    )
+    parser.add_argument(
+        "--progress_file",
+        default="",
+        help=(
+            "File JSON lưu tiến độ pipeline. Nếu để trống sẽ tự tạo trong "
+            "--output_dir với tên pipeline_progress.json"
+        ),
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume theo progress file: phase nào đã completed sẽ tự bỏ qua",
+    )
 
     # Skip flags
     parser.add_argument("--skip_vad_asr", action="store_true",
@@ -101,6 +184,11 @@ def main():
                         help=f"Pad mỗi bên khi cắt segment, giây (default: {DEFAULT_SEGMENT_PAD_S})")
     parser.add_argument("--device", type=str, default=DEFAULT_DEVICE,
                         help="Device (cuda:0, cuda:1, cpu). Default: auto-detect")
+    parser.add_argument(
+        "--asr_cache_dir",
+        default=DEFAULT_ASR_CACHE_DIR,
+        help=f"Cache VAD+ASR (Silero hub + fairseq2). Default: {DEFAULT_ASR_CACHE_DIR}",
+    )
 
     # Translate args
     parser.add_argument("--model_dir", default=DEFAULT_MODEL_DIR,
@@ -113,6 +201,18 @@ def main():
                         help=f"Batch size khi dịch (default: {DEFAULT_TRANSLATE_BATCH_SIZE})")
     parser.add_argument("--max_seq_length", type=int, default=DEFAULT_MAX_SEQ_LENGTH,
                         help=f"Max sequence length cho T2TT (default: {DEFAULT_MAX_SEQ_LENGTH})")
+    parser.add_argument("--num_beams", type=int, default=DEFAULT_NUM_BEAMS,
+                        help=f"Số beams beam search khi dịch (default: {DEFAULT_NUM_BEAMS}; 1 = greedy)")
+    parser.add_argument(
+        "--translate-overwrite",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_TRANSLATE_OVERWRITE,
+        help=(
+            "Ghi đè bản dịch mỗi lần chạy translate (mặc định: bật). "
+            "Dùng --no-translate-overwrite để chỉ giữ nguyên file đã có Translation đầy đủ "
+            "(mọi dòng không rỗng); có ô trống thì vẫn dịch lại."
+        ),
+    )
 
     # Merge args
     parser.add_argument("--silence_threshold", type=float, default=DEFAULT_SILENCE_THRESHOLD,
@@ -123,67 +223,139 @@ def main():
                         help=f"HuggingFace tokenizer (default: {DEFAULT_TOKENIZER})")
 
     args = parser.parse_args()
+    output_dir_path = Path(args.output_dir)
+    output_dir_path.mkdir(parents=True, exist_ok=True)
 
-    # ── Phase 2a: VAD + ASR ──────────────────────────────────────────────────
-    if args.skip_vad_asr:
-        print("⏭️  [Phase 2a] Bỏ qua VAD+ASR (--skip_vad_asr)")
-    else:
-        print("\n" + "=" * 70)
-        print("▶  PHASE 2a: VAD + ASR")
-        print("=" * 70)
-        from vad_asr_pipeline import run_pipeline
-        run_pipeline(
-            input_dir=args.input_dir,
-            output_dir=args.vad_asr_dir,
-            batch_size=args.batch_size,
-            max_duration=args.max_duration,
-            min_duration=args.min_duration,
-            segment_pad_s=args.segment_pad_s,
-            device=args.device,
-            cache_dir=args.model_cache_dir,
-        )
-
-    # ── Translate: Bahnar → Việt ─────────────────────────────────────────────
-    if args.skip_translate:
-        print("⏭️  [Translate] Bỏ qua dịch (--skip_translate)")
-    else:
-        print("\n" + "=" * 70)
-        print("▶  TRANSLATE: Bahnar → Việt")
-        print("=" * 70)
-        from translate_transcript import run_translate
-        run_translate(
-            input_folder=args.vad_asr_dir,
-            model_dir=args.model_dir,
-            src_column=args.src_column,
-            batch_size=args.translate_batch_size,
-            max_seq_length=args.max_seq_length,
-            cache_dir=args.model_cache_dir,
-        )
-
-    # ── Phase 3: Merge segments ──────────────────────────────────────────────
-    print("\n" + "=" * 70)
-    print("▶  PHASE 3: Merge segments")
-    print("=" * 70)
-    from merge_vad_segments import run_merge
-    stats = run_merge(
-        input_folder=args.vad_asr_dir,
-        output_folder=args.output_dir,
-        silence_threshold=args.silence_threshold,
-        max_tokens=args.max_tokens,
-        tokenizer_name=args.tokenizer,
-        cache_dir=args.model_cache_dir,
+    log_path = Path(args.log_file) if args.log_file else (
+        output_dir_path / f"pipeline_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
     )
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    progress_path = Path(args.progress_file) if args.progress_file else (output_dir_path / "pipeline_progress.json")
+    progress_data = _load_progress(progress_path)
+    _save_progress(progress_path, progress_data)
 
-    # ── Summary ──────────────────────────────────────────────────────────────
-    print("\n" + "=" * 70)
-    print("🏁 PIPELINE HOÀN TẤT")
-    print("=" * 70)
-    print(f"   Input audio    : {args.input_dir}")
-    print(f"   VAD+ASR CSV    : {args.vad_asr_dir}")
-    print(f"   Merged CSV     : {args.output_dir}")
-    print(f"   Files merged   : {stats['total_files']}")
-    if stats["total_orig_segments"]:
-        print(f"   Segments       : {stats['total_orig_segments']} → {stats['total_merged_segments']}")
+    with open(log_path, "a", encoding="utf-8") as log_f:
+        original_stdout = sys.stdout
+        original_stderr = sys.stderr
+        sys.stdout = TeeStream(original_stdout, log_f)
+        sys.stderr = TeeStream(original_stderr, log_f)
+        try:
+            print("=" * 70)
+            print("📝 PIPELINE LOGGING ENABLED")
+            print("=" * 70)
+            print(f"   Log file       : {log_path}")
+            print(f"   Started at     : {datetime.now().isoformat(timespec='seconds')}")
+            print(f"   Progress file  : {progress_path}")
+            print(f"   Resume mode    : {'ON' if args.resume else 'OFF'}")
+            print(
+                f"   Translate overwrite : {'ON (ghi đè Translation)' if args.translate_overwrite else 'OFF (bỏ qua nếu Translation đủ từng dòng)'}"
+            )
+            print("=" * 70)
+
+            # ── Phase 2a: VAD + ASR ──────────────────────────────────────────────────
+            vad_asr_completed = (
+                progress_data.get("phases", {}).get("vad_asr", {}).get("status") == "completed"
+            )
+            should_skip_vad_asr = args.skip_vad_asr or (args.resume and vad_asr_completed)
+            if should_skip_vad_asr:
+                print("⏭️  [Phase 2a] Bỏ qua VAD+ASR (--skip_vad_asr)")
+                if args.resume and vad_asr_completed and not args.skip_vad_asr:
+                    print("   ↳ Resume: phase 'vad_asr' đã completed trước đó")
+            else:
+                print("\n" + "=" * 70)
+                print("▶  PHASE 2a: VAD + ASR")
+                print("=" * 70)
+                from vad_asr_pipeline import run_pipeline
+                _mark_phase(progress_data, progress_path, "vad_asr", "running")
+                try:
+                    run_pipeline(
+                        input_dir=args.input_dir,
+                        output_dir=args.vad_asr_dir,
+                        batch_size=args.batch_size,
+                        max_duration=args.max_duration,
+                        min_duration=args.min_duration,
+                        segment_pad_s=args.segment_pad_s,
+                        device=args.device,
+                        cache_dir=args.asr_cache_dir,
+                    )
+                except Exception as e:
+                    _mark_phase(progress_data, progress_path, "vad_asr", "failed", error=str(e))
+                    raise
+                _mark_phase(progress_data, progress_path, "vad_asr", "completed")
+
+            # ── Translate: Bahnar → Việt ─────────────────────────────────────────────
+            translate_completed = (
+                progress_data.get("phases", {}).get("translate", {}).get("status") == "completed"
+            )
+            should_skip_translate = args.skip_translate or (args.resume and translate_completed)
+            if should_skip_translate:
+                print("⏭️  [Translate] Bỏ qua dịch (--skip_translate)")
+                if args.resume and translate_completed and not args.skip_translate:
+                    print("   ↳ Resume: phase 'translate' đã completed trước đó")
+            else:
+                print("\n" + "=" * 70)
+                print("▶  TRANSLATE: Bahnar → Việt")
+                print("=" * 70)
+                from translate_transcript import run_translate
+                _mark_phase(progress_data, progress_path, "translate", "running")
+                try:
+                    run_translate(
+                        input_folder=args.vad_asr_dir,
+                        model_dir=args.model_dir,
+                        src_column=args.src_column,
+                        batch_size=args.translate_batch_size,
+                        max_seq_length=args.max_seq_length,
+                        cache_dir=args.model_cache_dir,
+                        overwrite_translation=args.translate_overwrite,
+                        num_beams=args.num_beams,
+                    )
+                except Exception as e:
+                    _mark_phase(progress_data, progress_path, "translate", "failed", error=str(e))
+                    raise
+                _mark_phase(progress_data, progress_path, "translate", "completed")
+
+            # ── Phase 3: Merge segments ──────────────────────────────────────────────
+            merge_completed = (
+                progress_data.get("phases", {}).get("merge", {}).get("status") == "completed"
+            )
+            if args.resume and merge_completed:
+                print("⏭️  [Phase 3] Bỏ qua merge (resume: đã completed)")
+                stats = progress_data.get("phases", {}).get("merge", {}).get("stats", {})
+            else:
+                print("\n" + "=" * 70)
+                print("▶  PHASE 3: Merge segments")
+                print("=" * 70)
+                from merge_vad_segments import run_merge
+                _mark_phase(progress_data, progress_path, "merge", "running")
+                try:
+                    stats = run_merge(
+                        input_folder=args.vad_asr_dir,
+                        output_folder=args.output_dir,
+                        silence_threshold=args.silence_threshold,
+                        max_tokens=args.max_tokens,
+                        tokenizer_name=args.tokenizer,
+                        cache_dir=args.model_cache_dir,
+                    )
+                except Exception as e:
+                    _mark_phase(progress_data, progress_path, "merge", "failed", error=str(e))
+                    raise
+                _mark_phase(progress_data, progress_path, "merge", "completed", stats=stats)
+
+            # ── Summary ──────────────────────────────────────────────────────────────
+            print("\n" + "=" * 70)
+            print("🏁 PIPELINE HOÀN TẤT")
+            print("=" * 70)
+            print(f"   Input audio    : {args.input_dir}")
+            print(f"   VAD+ASR CSV    : {args.vad_asr_dir}")
+            print(f"   Merged CSV     : {args.output_dir}")
+            if stats:
+                print(f"   Files merged   : {stats.get('total_files', 0)}")
+                if stats.get("total_orig_segments"):
+                    print(f"   Segments       : {stats.get('total_orig_segments')} → {stats.get('total_merged_segments')}")
+        finally:
+            print(f"\n🧾 Log đã lưu tại: {log_path}")
+            sys.stdout = original_stdout
+            sys.stderr = original_stderr
 
 
 if __name__ == "__main__":

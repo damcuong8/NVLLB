@@ -246,6 +246,10 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         attention_dropout=0.0,
         activation_dropout=0.0,
         scale_embedding=True,
+        # Enable weight tying between `shared.weight` and other tied projections
+        # (e.g. lm_head + token embeddings). Required for correct loading
+        # from checkpoints where only `shared.weight` is stored.
+        tie_word_embeddings=True,
         # text encoder|decoder
         encoder_layers=24,
         encoder_ffn_dim=8192,
@@ -310,6 +314,10 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         variance_predictor_kernel_size=3,
         var_pred_dropout=0.5,
         vocoder_offset=4,
+        # attention residual config (0 = disabled)
+        speech_encoder_attn_res_block_size=0,
+        encoder_attn_res_block_size=0,
+        decoder_attn_res_block_size=0,
         **kwargs,
     ):
         # Call parent class constructor with relevant parameters
@@ -322,6 +330,9 @@ class SeamlessM4Tv2Config(PretrainedConfig):
             max_position_embeddings=max_position_embeddings,
             **kwargs,
         )
+
+        # Transformers uses this attribute to decide whether to tie tied-weight keys.
+        self.tie_word_embeddings = tie_word_embeddings
         
         # overall_config
         self.vocab_size = vocab_size
@@ -408,6 +419,11 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         self.variance_predictor_kernel_size = variance_predictor_kernel_size
         self.var_pred_dropout = var_pred_dropout
         self.vocoder_offset = vocoder_offset
+
+        # attention residual
+        self.speech_encoder_attn_res_block_size = speech_encoder_attn_res_block_size
+        self.encoder_attn_res_block_size = encoder_attn_res_block_size
+        self.decoder_attn_res_block_size = decoder_attn_res_block_size
 
 
 __all__ = ["SeamlessM4Tv2Config"]

@@ -21,12 +21,12 @@ if hasattr(sys.stderr, "reconfigure"):
 # ==================== CẤU HÌNH XỬ LÝ VIDEO ====================
 OUTPUT_BASE_DIR = "/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/bahnar_processed_yt_vtv5_14_03_2026"
 INPUT_VIDEOS_DIR_DEFAULT = "/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/Bahnar_yt_vtv5"  # Thư mục video mặc định khi dùng --input-dir
-VIDEO_EXT_DEFAULT = ".mp4"  # Đuôi file video mặc định (.mp4, .mkv, ...)
+VIDEO_EXT_DEFAULT = ".mkv"  # Đuôi file video mặc định (.mp4, .mkv, ...)
 PROGRESS_FILE = "processing_progress.json"
 
 VSF_EXE = r"/home/uet/cuongdam/S2T/Bahnar_data/VideoSubFinder_src/linux_build/install/VideoSubFinder/VideoSubFinderWXW"
 USE_CUDA = True
-NUM_THREADS = 4
+NUM_THREADS = 8
 VSF_TIMEOUT = 6000
 
 # Output audio: FLAC, mono 16kHz (chuẩn ASR)
@@ -34,7 +34,7 @@ AUDIO_FORMAT = "flac"
 AUDIO_SAMPLE_RATE = 16000
 AUDIO_CHANNELS = 1  # mono
 
-TOP = 0.22
+TOP = 0.4
 BOTTOM = 0.09
 LEFT = 0.05
 RIGHT = 0.95
@@ -43,6 +43,12 @@ MAX_WORKERS = 1
 
 START_IDX = 0
 END_IDX = None
+
+# Ảnh subtitle giữ lại sau VideoSubFinder:
+#   "txt"  — chỉ TXTImages (ảnh text đã làm sạch, phù hợp OCR)
+#   "rgb"  — chỉ RGBImages (ảnh màu gốc vùng phụ đề)
+#   "both" — giữ cả hai
+SUBTITLE_IMAGE_OUTPUT = "rgb"
 
 print_lock = Lock()
 
@@ -120,7 +126,15 @@ def get_disk_usage_gb(path="."):
         return 0
 
 
-def cleanup_vsf_folders(vsf_output_dir, video_name):
+def cleanup_vsf_folders(vsf_output_dir, video_name, *, subtitle_image_output=None):
+    """
+    Xóa thư mục trung gian của VideoSubFinder; giữ/xóa TXTImages và RGBImages theo subtitle_image_output.
+    """
+    mode = subtitle_image_output or SUBTITLE_IMAGE_OUTPUT
+    if mode not in ("txt", "rgb", "both"):
+        safe_print(f"   [{video_name}] ⚠️ subtitle_image_output không hợp lệ: {mode!r}, dùng 'txt'")
+        mode = "txt"
+
     try:
         folders_to_remove = [
             "TXTResults",
@@ -129,8 +143,12 @@ def cleanup_vsf_folders(vsf_output_dir, video_name):
             "ImagesJoined",
             "DebugImages",
             "TestImages",
-            "RGBImages",
         ]
+        if mode == "txt":
+            folders_to_remove.append("RGBImages")
+        elif mode == "rgb":
+            folders_to_remove.append("TXTImages")
+        # mode == "both": không xóa TXTImages / RGBImages
 
         removed_count = 0
         for folder_name in folders_to_remove:
@@ -254,7 +272,12 @@ def extract_audio(video_path, audio_path, video_name):
     return False
 
 
-def run_videosubfinder(video_path, output_dir, video_name):
+def run_videosubfinder(video_path, output_dir, video_name, *, subtitle_image_output=None):
+    mode = subtitle_image_output or SUBTITLE_IMAGE_OUTPUT
+    if mode not in ("txt", "rgb", "both"):
+        mode = "txt"
+    need_txt_images = mode in ("txt", "both")
+
     safe_print(f"   [{video_name}] 🔍 Đang chạy VideoSubFinder...")
 
     cmd = [
@@ -262,7 +285,6 @@ def run_videosubfinder(video_path, output_dir, video_name):
         VSF_EXE,
         "-c",
         "-r",
-        "--create_cleared_text_images",
         "-i",
         video_path,
         "-o",
@@ -279,6 +301,9 @@ def run_videosubfinder(video_path, output_dir, video_name):
         "-nthr",
         str(NUM_THREADS),
     ]
+    if need_txt_images:
+        # Sau "-r" (index 4), trước "-i"
+        cmd.insert(5, "--create_cleared_text_images")
 
     if USE_CUDA:
         cmd.append("-uc")
@@ -305,7 +330,16 @@ def run_videosubfinder(video_path, output_dir, video_name):
         return True
 
 
-def process_single_video(video_info, idx, total, output_base_dir, is_local, prev_steps=None):
+def process_single_video(
+    video_info,
+    idx,
+    total,
+    output_base_dir,
+    is_local,
+    prev_steps=None,
+    *,
+    subtitle_image_output=None,
+):
     """
     prev_steps: dict các bước đã làm trước đó, e.g. {"downloaded": True, "audio": True, "vsf": False}
     Trả về (success, video_name, idx, steps) — steps là trạng thái từng bước sau lần chạy này.
@@ -354,8 +388,17 @@ def process_single_video(video_info, idx, total, output_base_dir, is_local, prev
 
         # Bước 3: VideoSubFinder
         if not steps.get("vsf"):
-            run_videosubfinder(video_path, vsf_output_dir, video_name)
-            cleanup_vsf_folders(vsf_output_dir, video_name)
+            run_videosubfinder(
+                video_path,
+                vsf_output_dir,
+                video_name,
+                subtitle_image_output=subtitle_image_output,
+            )
+            cleanup_vsf_folders(
+                vsf_output_dir,
+                video_name,
+                subtitle_image_output=subtitle_image_output,
+            )
             steps["vsf"] = True
         else:
             safe_print(f"   [{video_name}] [skip] VideoSubFinder đã chạy trước đó")
@@ -388,6 +431,7 @@ def run_processing_pipeline(
     start_idx=None,
     end_idx=None,
     video_ext=None,
+    subtitle_image_output=None,
 ):
     output_base_dir = output_dir or OUTPUT_BASE_DIR
     workers = max_workers or MAX_WORKERS
@@ -442,12 +486,18 @@ def run_processing_pipeline(
     actual_end = actual_end_cfg if actual_end_cfg is not None else len(video_list)
     actual_end = min(actual_end, len(video_list))
 
+    img_mode = subtitle_image_output if subtitle_image_output is not None else SUBTITLE_IMAGE_OUTPUT
+    if img_mode not in ("txt", "rgb", "both"):
+        print(f"⚠️  --subtitle-image-output không hợp lệ: {img_mode!r}, dùng '{SUBTITLE_IMAGE_OUTPUT}'")
+        img_mode = SUBTITLE_IMAGE_OUTPUT
+
     video_subset = [v for v in video_list[actual_start:actual_end] if v["filename"] not in already_done]
 
     print(f"   → Range xử lý: video {actual_start + 1} đến {actual_end}")
     print(f"   → Số video sẽ xử lý: {len(video_subset)}")
     print(f"   → Workers: {workers}")
     print(f"   → Output: {output_base_dir}/")
+    print(f"   → Ảnh subtitle giữ lại: {img_mode} (TXTImages / RGBImages theo cấu hình)")
     if is_local:
         print(f"   → Mode: local (không download)")
 
@@ -479,8 +529,13 @@ def run_processing_pipeline(
             fname = video_info["filename"]
             future = executor.submit(
                 process_single_video,
-                video_info, actual_idx, len(video_list), output_base_dir, is_local,
+                video_info,
+                actual_idx,
+                len(video_list),
+                output_base_dir,
+                is_local,
                 prev_video_steps.get(fname, {}),
+                subtitle_image_output=img_mode,
             )
             futures[future] = (actual_idx, fname)
 
@@ -546,6 +601,17 @@ def main():
     parser.add_argument("--workers", type=int, default=None, help=f"Số workers song song (mặc định: {MAX_WORKERS})")
     parser.add_argument("--start", type=int, default=None, help="Index bắt đầu (0-based)")
     parser.add_argument("--end", type=int, default=None, help="Index kết thúc (exclusive)")
+    parser.add_argument(
+        "--subtitle-image-output",
+        type=str,
+        default=None,
+        choices=("txt", "rgb", "both"),
+        help=(
+            "Giữ thư mục ảnh nào sau VideoSubFinder: "
+            "txt=chỉ TXTImages, rgb=chỉ RGBImages, both=cả hai "
+            f"(mặc định trong code: {SUBTITLE_IMAGE_OUTPUT})"
+        ),
+    )
 
     args = parser.parse_args()
 
@@ -557,6 +623,7 @@ def main():
         start_idx=args.start,
         end_idx=args.end,
         video_ext=args.video_ext,
+        subtitle_image_output=args.subtitle_image_output,
     )
 
 

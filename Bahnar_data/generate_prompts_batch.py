@@ -1,37 +1,33 @@
-import pandas as pd
-import os
+import argparse
 import glob
+import os
 import re
+from pathlib import Path
 
-DATE_TAG = "14_03_2026"
-TYPE_PROMPT = "Translate"
-OCR_DIR = f"/home/uet/cuongdam/S2T/Bahnar_data/OCR_results/OCR_Vie_txt_yt_vtv5_{DATE_TAG}"
-ASR_DIR = f"/home/uet/cuongdam/S2T/Bahnar_data/VAD_ASR_results/{TYPE_PROMPT}/vad_asr_output_merged_yt_vtv5_silence5.0s_tokens512_{DATE_TAG}"
-OUTPUT_DIR = f"/home/uet/cuongdam/S2T/Bahnar_data/Prompts_{TYPE_PROMPT}/prompts_output_yt_vtv5_{DATE_TAG}"
-RESULT_DIR = f"/home/uet/cuongdam/S2T/Bahnar_data/Align_result_json/{TYPE_PROMPT}_results/align_{DATE_TAG}"
+import pandas as pd
 
-# Create output directory if not exists
-os.makedirs(OUTPUT_DIR, exist_ok=True)
-os.makedirs(RESULT_DIR, exist_ok=True)
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_DATE_TAG = "22_03_2026"
+DEFAULT_TYPE_PROMPT = "Translate"
 
 
-def create_empty_result_jsons():
+def create_empty_result_jsons(asr_dir: str, result_dir: str):
     """
     Tạo sẵn các file JSON rỗng ([]) trong RESULT_DIR.
     Tên file = tên video (từ ASR): ví dụ Tong-hop-BAHNAR_2_3_2026_TL2954_new.json
     """
-    asr_files = glob.glob(os.path.join(ASR_DIR, "*_vad_asr.csv"))
+    asr_files = glob.glob(os.path.join(asr_dir, "*_vad_asr.csv"))
     created = 0
     for asr_path in asr_files:
         asr_filename = os.path.basename(asr_path)
         if not asr_filename.endswith("_vad_asr.csv"):
             continue
         base_name = asr_filename.replace("_vad_asr.csv", "")
-        json_path = os.path.join(RESULT_DIR, f"{base_name}.json")
+        json_path = os.path.join(result_dir, f"{base_name}.json")
         with open(json_path, "w", encoding="utf-8") as f:
             f.write("[]")
         created += 1
-    print(f"Created {created} empty JSON files in {RESULT_DIR}")
+    print(f"Created {created} empty JSON files in {result_dir}")
     return created
 
 # Regex để parse start/end từ tên file OCR (dạng 0_00_25_480__0_00_27_079_...)
@@ -170,80 +166,137 @@ Format:
     
     return prompt
 
-# Iterate through ASR files
-asr_files = glob.glob(os.path.join(ASR_DIR, "*_vad_asr.csv"))
+def run_generate_prompts(
+    asr_dir: str,
+    ocr_dir: str,
+    output_dir: str,
+    result_dir: str,
+) -> dict:
+    os.makedirs(output_dir, exist_ok=True)
+    os.makedirs(result_dir, exist_ok=True)
 
-print(f"Found {len(asr_files)} ASR files.")
+    asr_files = glob.glob(os.path.join(asr_dir, "*_vad_asr.csv"))
+    print(f"Found {len(asr_files)} ASR files.")
 
-# Tạo sẵn các file JSON rỗng theo tên video trong RESULT_DIR
-create_empty_result_jsons()
+    # Tạo sẵn các file JSON rỗng theo tên video trong RESULT_DIR
+    create_empty_result_jsons(asr_dir=asr_dir, result_dir=result_dir)
 
-count = 0
-for asr_path in asr_files:
-    asr_filename = os.path.basename(asr_path)
-    
-    # OCR mới: file cùng tên base nhưng đuôi .csv (không _cleaned)
-    # VD: Tong-hop-BAHNAR_2_2_2026_TL3005_new_vad_asr.csv -> Tong-hop-BAHNAR_2_2_2026_TL3005_new.csv
-    if asr_filename.endswith('_vad_asr.csv'):
-        ocr_filename = asr_filename.replace('_vad_asr.csv', '.csv')
-    else:
-        print(f"Skipping {asr_filename} (does not end with _vad_asr.csv)")
-        continue
+    count = 0
+    skipped_missing_ocr = 0
+    failed = 0
 
-    ocr_path = os.path.join(OCR_DIR, ocr_filename)
+    for asr_path in asr_files:
+        asr_filename = os.path.basename(asr_path)
 
-    if not os.path.exists(ocr_path):
-        print(f"Warning: OCR file not found for {asr_filename} (Expected: {ocr_filename})")
-        continue
-
-    # Read files
-    try:
-        try:
-            asr_df = pd.read_csv(asr_path, on_bad_lines='skip')
-            ocr_df = pd.read_csv(ocr_path, on_bad_lines='skip')
-        except TypeError:
-            asr_df = pd.read_csv(asr_path, error_bad_lines=False, warn_bad_lines=True)
-            ocr_df = pd.read_csv(ocr_path, error_bad_lines=False, warn_bad_lines=True)
-
-        # ASR: cần start_s, end_s, Translation
-        asr_df = asr_df.dropna(subset=['start_s', 'end_s', 'Translation'])
-
-        # OCR mới: cột file, text, raw_markdown. Timestamp lấy từ đường dẫn trong 'file'
-        if 'file' not in ocr_df.columns:
-            print(f"Warning: OCR file {ocr_filename} has no 'file' column, skipping.")
-            continue
-        # Nội dung: dùng raw_markdown mặc định
-        ocr_df["text"] = ocr_df["raw_markdown"].fillna("").astype(str).str.strip()
-        start_ends = ocr_df["file"].map(parse_ocr_time_from_file_path)
-        ocr_df["start_s"] = [se[0] for se in start_ends]
-        ocr_df["end_s"] = [se[1] for se in start_ends]
-        ocr_df = ocr_df.dropna(subset=["start_s", "end_s"])
-        ocr_df = ocr_df[ocr_df["text"].astype(str).str.strip() != ""]
-            
-        # Check if ASR has start_s/end_s and convert to numeric
-        if 'start_s' not in asr_df.columns and 'start' in asr_df.columns:
-             asr_df['start_s'] = pd.to_numeric(asr_df['start'], errors='coerce')
-             asr_df['end_s'] = pd.to_numeric(asr_df['end'], errors='coerce')
+        # OCR mới: file cùng tên base nhưng đuôi .csv (không _cleaned)
+        # VD: Tong-hop-BAHNAR_2_2_2026_TL3005_new_vad_asr.csv -> Tong-hop-BAHNAR_2_2_2026_TL3005_new.csv
+        if asr_filename.endswith("_vad_asr.csv"):
+            ocr_filename = asr_filename.replace("_vad_asr.csv", ".csv")
         else:
-             asr_df['start_s'] = pd.to_numeric(asr_df['start_s'], errors='coerce')
-             asr_df['end_s'] = pd.to_numeric(asr_df['end_s'], errors='coerce')
-        
-        asr_df = asr_df.dropna(subset=['start_s', 'end_s'])
-             
-        # Generate prompt
-        full_prompt = generate_full_prompt(asr_df, ocr_df)
-        
-        # Output filename
-        base_name = asr_filename.replace('_vad_asr.csv', '')
-        output_filename = f"prompt_{base_name}.txt"
-        output_path = os.path.join(OUTPUT_DIR, output_filename)
-        
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(full_prompt)
-            
-        count += 1
-        
-    except Exception as e:
-        print(f"Error processing {asr_filename}: {e}")
+            print(f"Skipping {asr_filename} (does not end with _vad_asr.csv)")
+            continue
 
-print(f"Done. Generated {count} prompt files in {OUTPUT_DIR}")
+        ocr_path = os.path.join(ocr_dir, ocr_filename)
+        if not os.path.exists(ocr_path):
+            print(f"Warning: OCR file not found for {asr_filename} (Expected: {ocr_filename})")
+            skipped_missing_ocr += 1
+            continue
+
+        try:
+            try:
+                asr_df = pd.read_csv(asr_path, on_bad_lines="skip")
+                ocr_df = pd.read_csv(ocr_path, on_bad_lines="skip")
+            except TypeError:
+                asr_df = pd.read_csv(asr_path, error_bad_lines=False, warn_bad_lines=True)
+                ocr_df = pd.read_csv(ocr_path, error_bad_lines=False, warn_bad_lines=True)
+
+            # ASR: cần start_s, end_s, Translation
+            asr_df = asr_df.dropna(subset=["start_s", "end_s", "Translation"])
+
+            # OCR mới: cột file, text, raw_markdown. Timestamp lấy từ đường dẫn trong 'file'
+            if "file" not in ocr_df.columns:
+                print(f"Warning: OCR file {ocr_filename} has no 'file' column, skipping.")
+                continue
+
+            # Nội dung: dùng raw_markdown mặc định
+            ocr_df["text"] = ocr_df["raw_markdown"].fillna("").astype(str).str.strip()
+            start_ends = ocr_df["file"].map(parse_ocr_time_from_file_path)
+            ocr_df["start_s"] = [se[0] for se in start_ends]
+            ocr_df["end_s"] = [se[1] for se in start_ends]
+            ocr_df = ocr_df.dropna(subset=["start_s", "end_s"])
+            ocr_df = ocr_df[ocr_df["text"].astype(str).str.strip() != ""]
+
+            # Check if ASR has start_s/end_s and convert to numeric
+            if "start_s" not in asr_df.columns and "start" in asr_df.columns:
+                asr_df["start_s"] = pd.to_numeric(asr_df["start"], errors="coerce")
+                asr_df["end_s"] = pd.to_numeric(asr_df["end"], errors="coerce")
+            else:
+                asr_df["start_s"] = pd.to_numeric(asr_df["start_s"], errors="coerce")
+                asr_df["end_s"] = pd.to_numeric(asr_df["end_s"], errors="coerce")
+            asr_df = asr_df.dropna(subset=["start_s", "end_s"])
+
+            # Generate prompt
+            full_prompt = generate_full_prompt(asr_df, ocr_df)
+
+            # Output filename
+            base_name = asr_filename.replace("_vad_asr.csv", "")
+            output_filename = f"prompt_{base_name}.txt"
+            output_path = os.path.join(output_dir, output_filename)
+
+            with open(output_path, "w", encoding="utf-8") as f:
+                f.write(full_prompt)
+
+            count += 1
+
+        except Exception as e:
+            print(f"Error processing {asr_filename}: {e}")
+            failed += 1
+
+    print(f"Done. Generated {count} prompt files in {output_dir}")
+    return {
+        "generated": count,
+        "skipped_missing_ocr": skipped_missing_ocr,
+        "failed": failed,
+        "total_asr_files": len(asr_files),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate prompt files from ASR (with Translation) + OCR CSV files.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument("--date-tag", default=DEFAULT_DATE_TAG, help="Mã ngày để tự dựng default path")
+    parser.add_argument(
+        "--type-prompt",
+        default=DEFAULT_TYPE_PROMPT,
+        choices=["Translate", "Master"],
+        help="Nhánh dữ liệu VAD_ASR_results dùng để tạo prompt",
+    )
+    parser.add_argument("--asr-dir", default="", help="Thư mục ASR CSV; nếu để trống sẽ tự dựng theo date-tag/type-prompt")
+    parser.add_argument("--ocr-dir", default="", help="Thư mục OCR CSV; nếu để trống sẽ tự dựng theo date-tag")
+    parser.add_argument("--output-dir", default="", help="Thư mục output prompts; nếu để trống sẽ tự dựng")
+    parser.add_argument("--result-dir", default="", help="Thư mục tạo JSON rỗng; nếu để trống sẽ tự dựng")
+    args = parser.parse_args()
+
+    date_tag = args.date_tag
+    type_prompt = args.type_prompt
+
+    asr_dir = args.asr_dir or str(
+        BASE_DIR / f"VAD_ASR_results/{type_prompt}/vad_asr_output_merged_silence5.0s_tokens512_{date_tag}"
+    )
+    ocr_dir = args.ocr_dir or str(BASE_DIR / f"OCR_results/OCR_Vie_txt_{date_tag}")
+    output_dir = args.output_dir or str(BASE_DIR / f"Prompts_{type_prompt}/prompts_output_{date_tag}")
+    result_dir = args.result_dir or str(BASE_DIR / f"Align_result_json/{type_prompt}_results/align_{date_tag}")
+
+    stats = run_generate_prompts(
+        asr_dir=asr_dir,
+        ocr_dir=ocr_dir,
+        output_dir=output_dir,
+        result_dir=result_dir,
+    )
+    print(f"Stats: {stats}")
+
+
+if __name__ == "__main__":
+    main()

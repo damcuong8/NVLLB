@@ -41,6 +41,7 @@ Align_result_json/Translate_results/
 
 # ── T2TT model checkpoints & text data ────────────────────────
 T2TT_bdq-vie/bahnar_viet_t2t/
+T2TT_bdq-vie/bahnar_viet_t2t_kd/
 T2TT_bdq-vie/bahnarvie_text/
 
 # ── VAD/ASR result data (code .py/.sh files are kept) ─────────

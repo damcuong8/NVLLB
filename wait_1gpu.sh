@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 THRESHOLD_MB=${THRESHOLD_MB:-10000}   # 15GB  
-POLL_SEC=${POLL_SEC:-120} # 30 seconds
-TRAIN_CMD=${*:-"CUDA_VISIBLE_DEVICES=1 python train_single.py"}
+POLL_SEC=${POLL_SEC:-30} # 30 seconds
+TRAIN_CMD=${*:-"CUDA_VISIBLE_DEVICES=0 python train_single.py"}
 
 while true; do
   USED1=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | sed -n '2p')

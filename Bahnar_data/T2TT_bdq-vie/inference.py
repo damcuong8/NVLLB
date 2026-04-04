@@ -23,6 +23,27 @@ from tqdm import tqdm
 from unsloth import FastLanguageModel
 from peft import PeftModel
 
+# Khớp system_prompt / instruction với train (dataset.BidirectionalDataset).
+BA2VI_SYSTEM_PROMPT = (
+    "You are a translator from Bahnar to Vietnamese. "
+    "Translate accurately and naturally. Output only the translation."
+)
+BA2VI_INSTRUCTION = "Translate the following text from Bahnar to Vietnamese.\n"
+
+
+def build_ba2vi_prompt(tokenizer, src_text: str, *, enable_thinking: bool = False) -> str:
+    """Chuỗi prompt tới hết generation prompt (Bahnar → Vietnamese), giống lúc train."""
+    messages = [
+        {"role": "system", "content": BA2VI_SYSTEM_PROMPT},
+        {"role": "user", "content": f"{BA2VI_INSTRUCTION}{src_text}"},
+    ]
+    return tokenizer.apply_chat_template(
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+        enable_thinking=enable_thinking,
+    )
+
 
 MODEL_CACHE_DIR = str(Path(__file__).parent / "model_cache")
 
@@ -37,26 +58,51 @@ class BahnarVietnameseInference:
         self.model = None
         self.tokenizer = None
         
+    def _hub_download_kw(self) -> dict:
+        """Tham số tải từ Hub: chỉ cache_dir khi có."""
+        if self.cache_dir:
+            return {"cache_dir": self.cache_dir}
+        return {}
+
+    @staticmethod
+    def _resolve_text_tokenizer(tokenizer_like: any) -> any:
+        """
+        Unsloth đôi khi trả về processor thay vì tokenizer thuần.
+        """
+        if tokenizer_like is None:
+            raise ValueError("tokenizer_like is None")
+        if hasattr(tokenizer_like, "encode") and hasattr(tokenizer_like, "pad"):
+            return tokenizer_like
+        nested = getattr(tokenizer_like, "tokenizer", None)
+        if nested is not None and hasattr(nested, "encode") and hasattr(nested, "pad"):
+            print("   ℹ️  Nhận processor từ Unsloth → dùng processor.tokenizer cho MT.")
+            return nested
+        raise TypeError(
+            f"Không unwrap được tokenizer: {type(tokenizer_like).__name__}. "
+            "Cần object có .encode/.pad hoặc .tokenizer (text tokenizer)."
+        )
+
     def load_model(self, dtype: torch.dtype = torch.bfloat16):
-        """Load model đã fine-tune"""
-        print(f"🔄 Đang load model từ: {self.model_dir}")
-        
+        """Load model đã fine-tune. Load base giống train (từ cache), rồi gắn adapter từ checkpoint."""
+        print(f"   Đang load model từ {self.model_dir}")
+        if self.cache_dir:
+            print(f"   HF cache_dir: {self.cache_dir}")
+
         checkpoint_path = Path(self.model_dir)
         adapter_config_path = checkpoint_path / "adapter_config.json"
-        
-        # Load với adapter nếu có
+
+        # Có adapter_config → load base bằng TÊN, rồi gắn adapter
         if checkpoint_path.is_dir() and adapter_config_path.exists():
             try:
                 with open(adapter_config_path, "r", encoding="utf-8") as f:
                     adapter = json.load(f)
                 base_name = adapter.get("base_model_name_or_path")
-                
                 if not base_name:
                     raise ValueError("adapter_config.json thiếu base_model_name_or_path")
-                
-                print(f"   Base model: {base_name}")
-                
-                # Load base model
+                print(f"   [DEBUG MODEL] Checkpoint dùng base: {base_name}")
+                print(f"   [DEBUG] Load base bằng tên để dùng cache, rồi gắn adapter từ checkpoint.")
+
+                # Dùng GPU hiện tại nếu có
                 device_map = {"": torch.cuda.current_device()} if torch.cuda.is_available() else None
                 self.model, self.tokenizer = FastLanguageModel.from_pretrained(
                     model_name=base_name,
@@ -65,96 +111,164 @@ class BahnarVietnameseInference:
                     device_map=device_map,
                     load_in_4bit=False,
                     load_in_8bit=False,
-                    cache_dir=self.cache_dir,
+                    **self._hub_download_kw(),
                 )
-                
-                # Load adapter
                 self.model = PeftModel.from_pretrained(self.model, str(checkpoint_path), dtype=dtype)
                 self.model = FastLanguageModel.patch_peft_model(self.model, use_gradient_checkpointing="unsloth")
-                
-                # Load tokenizer từ checkpoint nếu có
+
+                # Tokenizer: ưu tiên từ checkpoint
                 for name in ("tokenizer_config.json", "tokenizer.json"):
                     if (checkpoint_path / name).exists():
                         from transformers import AutoTokenizer
-                        self.tokenizer = AutoTokenizer.from_pretrained(str(checkpoint_path), cache_dir=self.cache_dir)
+                        tok_kw = self._hub_download_kw()
+                        self.tokenizer = AutoTokenizer.from_pretrained(
+                            str(checkpoint_path), **tok_kw
+                        )
                         break
-                        
             except Exception as e:
-                print(f"   ⚠️  Load adapter thất bại ({e}), thử load trực tiếp...")
+                print(f"   [DEBUG] Load 2 bước lỗi ({e}), fallback load trực tiếp checkpoint.")
                 self.model, self.tokenizer = FastLanguageModel.from_pretrained(
                     model_name=self.model_dir,
                     max_seq_length=self.max_seq_length,
                     dtype=dtype,
-                    cache_dir=self.cache_dir,
+                    **self._hub_download_kw(),
                 )
         else:
-            # Load trực tiếp
+            # Full model hoặc không có adapter_config → load một lần như cũ
+            print(f"   [DEBUG MODEL] Không thấy adapter_config.json, load trực tiếp.")
             self.model, self.tokenizer = FastLanguageModel.from_pretrained(
                 model_name=self.model_dir,
                 max_seq_length=self.max_seq_length,
                 dtype=dtype,
-                cache_dir=self.cache_dir,
+                **self._hub_download_kw(),
             )
-        
-        # Set inference mode
+
+        self.tokenizer = self._resolve_text_tokenizer(self.tokenizer)
+
         FastLanguageModel.for_inference(self.model)
         
-        # Move to GPU nếu có
         if torch.cuda.is_available():
             device = torch.device("cuda")
             self.model = self.model.to(device)
-            print(f"   ✅ Model đã sẵn sàng trên GPU")
         else:
-            print(f"   ✅ Model đã sẵn sàng trên CPU")
-            
+            device = torch.device("cpu")
+        
+        actual_device = next(self.model.parameters()).device
+        print(f"   Model đã sẵn sàng cho inference")
+        print(f"   Device: {actual_device}")
+        if torch.cuda.is_available() and actual_device.type == "cuda":
+            gpu_memory = torch.cuda.get_device_properties(actual_device).total_memory / 1024**3
+            allocated = torch.cuda.memory_allocated(actual_device) / 1024**3
+            reserved = torch.cuda.memory_reserved(actual_device) / 1024**3
+            print(f"   GPU Memory - Total: {gpu_memory:.2f}GB, Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB")
+        else:
+            print(f"   ⚠️  Model đang chạy trên CPU (không có GPU hoặc GPU không khả dụng)")
+        
         return self.model, self.tokenizer
-    
-    def _build_prompt(self, text: str, enable_thinking: bool = False) -> str:
-        """Tạo prompt theo format training"""
-        system_prompt = (
-            "You are a Bahnar→Vietnamese translator. "
-            "Translate accurately and naturally. "
-            "Output only the translation."
+
+    def load_base_model(self, base_model_name: str = "unsloth/Qwen3-4B", dtype: torch.dtype = torch.bfloat16):
+        """Load mô hình gốc (chưa fine-tune)"""
+        print(f"   Đang load mô hình gốc: {base_model_name}")
+        if self.cache_dir:
+            print(f"   HF cache_dir: {self.cache_dir}")
+        self.model, tokenizer_like = FastLanguageModel.from_pretrained(
+            model_name=base_model_name,
+            max_seq_length=self.max_seq_length,
+            dtype=dtype,
+            **self._hub_download_kw(),
         )
-        instruction = (
-            "Translate the following text from Bahnar to Vietnamese. "
-            "Output only the translation.\n"
-        )
+        self.tokenizer = self._resolve_text_tokenizer(tokenizer_like)
+
+        FastLanguageModel.for_inference(self.model)
         
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"{instruction}{text}"}
-        ]
+        if torch.cuda.is_available():
+            device = torch.device("cuda")
+            self.model = self.model.to(device)
+        else:
+            device = torch.device("cpu")
         
-        prompt = self.tokenizer.apply_chat_template(
-            messages,
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=enable_thinking
-        )
+        actual_device = next(self.model.parameters()).device
+        print(f"   Mô hình gốc đã sẵn sàng cho inference")
+        print(f"   Device: {actual_device}")
+        if torch.cuda.is_available() and actual_device.type == "cuda":
+            gpu_memory = torch.cuda.get_device_properties(actual_device).total_memory / 1024**3
+            allocated = torch.cuda.memory_allocated(actual_device) / 1024**3
+            reserved = torch.cuda.memory_reserved(actual_device) / 1024**3
+            print(f"   GPU Memory - Total: {gpu_memory:.2f}GB, Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB")
+        else:
+            print(f"   ⚠️  Model đang chạy trên CPU (không có GPU hoặc GPU không khả dụng)")
         
-        return prompt
-    
-    def translate_single(self, text: str, 
-                        max_new_tokens: int = 2048,
-                        temperature: float = 0.0,
-                        top_p: float = 1.0,
-                        top_k: int = 0,
-                        repetition_penalty: float = 1.1,
-                        num_beams: int = 1) -> str:
-        """Dịch một câu đơn"""
-        
-        prompt = self._build_prompt(text, enable_thinking=False)
-        
-        inputs = self.tokenizer(
-            prompt,
+        return self.model, self.tokenizer
+
+    def _thinking_end_marker_ids(self) -> list[int]:
+        """
+        ID token (hoặc chuỗi ID) kết thúc khối thinking trong output (vd. Qwen3: một id cho </think>).
+        Ưu tiên convert_tokens_to_ids để khớp luồng sinh; fallback encode chuỗi nếu cần.
+        """
+        tok = self.tokenizer
+        tag = "</think>"
+        unk = getattr(tok, "unk_token_id", None)
+        if hasattr(tok, "convert_tokens_to_ids"):
+            tid = tok.convert_tokens_to_ids(tag)
+            if isinstance(tid, int) and tid >= 0 and (unk is None or tid != unk):
+                return [tid]
+        return tok.encode(tag, add_special_tokens=False)
+
+    def _postprocess_generated_token_ids(self, gen_ids: list[int]) -> list[int]:
+        """Bỏ phần thinking (sau marker), rồi cắt tại EOS — cùng thứ tự hợp lý với train_callback."""
+        marker = self._thinking_end_marker_ids()
+        out = list(gen_ids)
+        if len(marker) == 1:
+            m = marker[0]
+            try:
+                j = out.index(m)
+                out = out[j + 1 :]
+            except ValueError:
+                pass
+        elif len(marker) > 1:
+            n = len(marker)
+            for j in range(len(out) - n + 1):
+                if out[j : j + n] == marker:
+                    out = out[j + n :]
+                    break
+        eos_id = self.tokenizer.eos_token_id
+        eos_ids = set(eos_id) if isinstance(eos_id, (list, tuple)) else {eos_id}
+        for j, tid in enumerate(out):
+            if tid in eos_ids:
+                return out[:j]
+        return out
+
+    def generate(
+        self,
+        prompts: list[str],
+        max_new_tokens: int = 2048,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.1,
+        num_beams: int = 1,
+    ) -> list[str]:
+        """
+        Sinh từ một hoặc nhiều prompt (luôn tokenize kiểu batch, pad trái).
+        Bỏ khối thinking (marker Qwen3.5), cắt tại EOS, decode từng dòng.
+        """
+        if not prompts:
+            return []
+        device = next(self.model.parameters()).device
+
+        batch = self.tokenizer(
+            prompts,
             return_tensors="pt",
+            padding=True,
             truncation=True,
-            max_length=self.max_seq_length
-        ).to(self.model.device)
-        
+            padding_side="left",
+            max_length=self.max_seq_length,
+            return_attention_mask=True,
+        ).to(device)
+        padded_prompt_len = int(batch["input_ids"].shape[1])
+
         gen_kwargs = dict(
-            **inputs,
+            **batch,
             max_new_tokens=max_new_tokens,
             temperature=temperature,
             top_p=top_p,
@@ -166,23 +280,79 @@ class BahnarVietnameseInference:
             eos_token_id=self.tokenizer.eos_token_id,
         )
         if num_beams > 1:
-            gen_kwargs["use_cache"] = False  # PEFT/Unsloth: tránh lỗi reorder_cache
+            gen_kwargs["use_cache"] = False
+
         with torch.no_grad():
             outputs = self.model.generate(**gen_kwargs)
-        
-        output_ids = outputs[0].tolist()
-        
-        # Tìm token </think> (151668) để bỏ phần thinking
-        try:
-            index = len(output_ids) - output_ids[::-1].index(151668)
-            content = self.tokenizer.decode(output_ids[index:], skip_special_tokens=True).strip()
-        except (ValueError, IndexError):
-            # Không có thinking token, decode toàn bộ
-            content = self.tokenizer.decode(output_ids, skip_special_tokens=True).strip()
-        
-        return content
-    
-    def translate_batch(self, texts: List[str],
+
+        results: list[str] = []
+        for out_ids in outputs.tolist():
+            gen_ids = self._postprocess_generated_token_ids(out_ids[padded_prompt_len:])
+            results.append(self.tokenizer.decode(gen_ids, skip_special_tokens=True).strip())
+        return results
+
+    def generate_single_prompt(
+        self,
+        prompt: str,
+        max_new_tokens: int = 2048,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.1,
+        num_beams: int = 1,
+    ) -> str:
+        """Một prompt — gọi `generate([prompt])[0]`."""
+        return self.generate(
+            [prompt],
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            num_beams=num_beams,
+        )[0]
+
+    def generate_batch_prompts(
+        self,
+        prompts: list,
+        max_new_tokens: int = 2048,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.1,
+        num_beams: int = 1,
+    ) -> list:
+        """Alias `generate` (giữ tên cũ cho evaluator/script)."""
+        return self.generate(
+            prompts,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            num_beams=num_beams,
+        )
+
+    def translate_single(self, text: str, 
+                        max_new_tokens: int = 2048,
+                        temperature: float = 0.0,
+                        top_p: float = 1.0,
+                        top_k: int = 0,
+                        repetition_penalty: float = 1.1,
+                        num_beams: int = 1) -> str:
+        """Dịch một câu đơn"""
+        prompt = build_ba2vi_prompt(self.tokenizer, text, enable_thinking=False)
+        return self.generate(
+            [prompt],
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            num_beams=num_beams,
+        )[0]
+
+    def translate_batch(self, texts: list,
                        max_new_tokens: int = 2048,
                        temperature: float = 0.0,
                        top_p: float = 1.0,
@@ -190,10 +360,9 @@ class BahnarVietnameseInference:
                        repetition_penalty: float = 1.1,
                        num_beams: int = 1,
                        batch_size: int = 8,
-                       return_raw: bool = True):
+                       return_raw: bool = False):
         """
         Dịch nhiều câu với batch processing.
-        Nếu return_raw=True, trả về (translations, raw_outputs); ngược lại trả về translations.
         """
         results = []
         raw_results = [] if return_raw else None
@@ -203,73 +372,30 @@ class BahnarVietnameseInference:
             end = min(start + batch_size, total)
             batch_texts = texts[start:end]
             
-            # Tạo prompts
-            prompts = [self._build_prompt(text, enable_thinking=False) for text in batch_texts]
+            prompts = [
+                build_ba2vi_prompt(self.tokenizer, text, enable_thinking=False)
+                for text in batch_texts
+            ]
             
-            # Tokenize batch
-            batch = self.tokenizer(
+            batch_results = self.generate(
                 prompts,
-                return_tensors="pt",
-                padding=True,
-                truncation=True,
-                padding_side="left",
-                max_length=self.max_seq_length,
-                return_attention_mask=True,
-            ).to(self.model.device)
-            
-            input_lens = batch["attention_mask"].sum(dim=1).tolist()
-            
-            # Generate
-            gen_kwargs = dict(
-                **batch,
                 max_new_tokens=max_new_tokens,
                 temperature=temperature,
                 top_p=top_p,
                 top_k=top_k,
                 repetition_penalty=repetition_penalty,
-                do_sample=temperature > 0,
                 num_beams=num_beams,
-                pad_token_id=self.tokenizer.eos_token_id,
-                eos_token_id=self.tokenizer.eos_token_id,
             )
-            if num_beams > 1:
-                gen_kwargs["use_cache"] = False  # PEFT/Unsloth: tránh lỗi reorder_cache
-            with torch.no_grad():
-                outputs = self.model.generate(**gen_kwargs)
             
-            # Decode từng output
-            eos_id = self.tokenizer.eos_token_id
-            eos_ids = {eos_id} if not isinstance(eos_id, (list, tuple)) else set(eos_id)
-            
-            for out_ids, in_len in zip(outputs.tolist(), input_lens):
-
-                                # Raw: toàn bộ phần generate (trước khi bỏ thinking / cắt EOS)
-                if return_raw:
-                    raw_text = self.tokenizer.decode(out_ids, skip_special_tokens=True).strip()
-                    raw_results.append(raw_text)
-
-                gen_ids = out_ids[in_len:]
+            results.extend(batch_results)
+            if return_raw:
+                raw_results.extend(batch_results)
                 
-                # Bỏ thinking token nếu có
-                try:
-                    idx = len(gen_ids) - 1 - gen_ids[::-1].index(151668)
-                    gen_ids = gen_ids[idx + 1:]
-                except (ValueError, IndexError):
-                    pass
-                
-                # Cắt tại EOS
-                for j, tid in enumerate(gen_ids):
-                    if tid in eos_ids:
-                        gen_ids = gen_ids[:j]
-                        break
-                
-                text = self.tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-                results.append(text)
-        
         if return_raw:
             return results, raw_results
         return results
-    
+
+
     def translate_file(self, input_file: str, output_file: str, batch_size: int = 8, num_beams: int = 1):
         """Dịch từ file text (mỗi dòng một câu)"""
         

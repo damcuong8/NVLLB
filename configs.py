@@ -22,14 +22,14 @@ class TrainingConfig:
     """Configuration for training hyperparameters with curriculum learning"""
     
     # Model configuration
-    model_name_or_path: str = "hf_models/X-Text-seamless-m4t-v2-large"  # Local path to model
+    model_name_or_path: str = "/home/uet/cuongdam/S2T/hf_models/seamless-m4t-v2-large/models--facebook--seamless-m4t-v2-large/snapshots/5f8cc790b19fc3f67a61c105133b20b34e3dcb76"  # Local path to model
     hf_repo_id: str = "facebook/seamless-m4t-v2-large"  # HuggingFace repo ID for download
     is_pretrained: bool = True  # True if loading pretrained weights, False if from scratch
     hf_cache_dir: Optional[str] = None  # Cache directory for HuggingFace models (auto-detect Kaggle if None)
     force_download: bool = False  # Force re-download even if local model exists
     
     # Training hyperparameters
-    num_epochs: int = 8.0
+    num_epochs: int = 6.0
     per_device_train_batch_size: int = 8
     gradient_accumulation_steps: int = 8
     max_grad_norm: float = 1.0
@@ -43,7 +43,9 @@ class TrainingConfig:
     # Data configuration
     max_audio_length: int = 45 # seconds
     max_text_length: int = None  # tokens
-    excel_path: str = "/home/uet/cuongdam/S2T/Bahnar_audio_flac/final_audio_labels_merged_combined.csv"
+    excel_paths: list[str] = field(default_factory=lambda: [
+        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/manifest_csv/original_data.csv",
+    ])
     audio_col: str = "Audio_path"
     vie_col: str = "Tiếng Việt"
     eng_col: str = "Tiếng Anh"
@@ -135,14 +137,17 @@ class TrainingConfig:
     hf_hub_private: bool = False  # Make repo private
     
     # Evaluation settings
-    eval_steps: int = 300  # Evaluate every N steps
+    eval_steps: int = 400  # Evaluate every N steps
     eval_at_start: bool = False  # Evaluate before training starts
     eval_after_stage: bool = False  # Evaluate after each curriculum stage
-    eval_dataset_path: str = "/home/uet/cuongdam/S2T/Test_S2T_Bahnar/test_500.csv"
+    eval_dataset_paths: list[str] = field(default_factory=lambda: [
+        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/test_csv/test_500.csv"
+    ])
+    eval_combine_paths: bool = True  # If True, concatenate all eval CSVs and run one evaluation pass per step
     eval_audio_col: str = "Audio_path"  # Column for audio files (use "Audio_path" instead of "source")
-    eval_batch_size: int = 4  # Batch size for evaluation (typically 1 for beam search)
+    eval_batch_size: int = 4 # Batch size for evaluation (typically 1 for beam search)
     eval_beam_size: int = 5  # Beam size for beam search during evaluation
-    eval_max_samples_periodic: int = 200  # Max samples for periodic evaluation (fast)
+    eval_max_samples_periodic: int = 500  # Max samples for periodic evaluation (fast)
     eval_max_samples_final: Optional[int] = None  # Max samples for final evaluation (all)
     
     # Optimization - Gradient Checkpointing

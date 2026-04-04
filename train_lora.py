@@ -297,7 +297,7 @@ def main(config: TrainingConfig | None = None):
     # Create datasets and dataloader
     logger.info("Creating datasets")
     train_dataset = ViBaSpeechToTextDataset(
-        excel_path=config.excel_path,
+        excel_path=config.excel_paths,
         audio_col=config.audio_col,
         vie_col=config.vie_col,
         eng_col=config.eng_col,

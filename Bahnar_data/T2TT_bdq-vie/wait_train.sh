@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 THRESHOLD_MB=${THRESHOLD_MB:-10000}   # 10GB default
-POLL_SEC=${POLL_SEC:-120} # 120 seconds default
+POLL_SEC=${POLL_SEC:-60} # 60 seconds default
 
 # Kiểm tra số lượng GPU có sẵn
 NUM_GPUS=$(nvidia-smi --list-gpus | wc -l)
@@ -9,7 +9,7 @@ echo "[INFO] Phát hiện ${NUM_GPUS} GPU(s)"
 
 # Xác định lệnh train cho multi-GPU và single-GPU
 MULTI_GPU_CMD="accelerate launch --config_file accelerate_config.yaml train.py --config config.json"
-SINGLE_GPU_CMD="accelerate launch --config_file accelerate_config_single.yaml train.py --config config.json"
+SINGLE_GPU_CMD="accelerate launch --config_file accelerate_config_single.yaml train.py --config config_kd.json"
 
 # Sử dụng lệnh từ tham số nếu có, nếu không dùng mặc định
 if [ $# -gt 0 ]; then

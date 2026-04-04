@@ -55,7 +55,7 @@ Pipeline gán nhãn bán tự động cho dữ liệu tiếng Bahnar (Speech-to-
 │  └── → Align_result_json/Temp_results/                                  │
 │                                                                         │
 │  backfill_bahnar_transcript.py                                          │
-│  └── Điền bahnar_transcript từ ASR CSV vào JSON alignment               │
+│  └── Điền vietnamese_translation vào file csv                           │
 └──────────────────────────────────┬──────────────────────────────────────┘
                                    │
                                    ▼
