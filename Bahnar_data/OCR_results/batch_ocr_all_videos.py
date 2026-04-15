@@ -35,14 +35,14 @@ TORCH_ATTN = "sdpa"
 # Folder chứa file JSON theo dõi tiến độ OCR (một file / lần chạy theo out-dir)
 OCR_PROGRESS_DIR = OCR_RESULTS_ROOT / "OCR_progress"
 
-DATE_TAG = "yt_vtv5_playlist_1000"
+DATE_TAG = "08_04_2026"
 INPUT_DIR = Path(f"/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/bahnar_processed_{DATE_TAG}")
 OUTPUT_BASE_DIR = OCR_RESULTS_ROOT / f"OCR_Vie_txt_{DATE_TAG}"
 BATCH_SIZE = 64  # Tăng batch size vì ảnh đã fixed crop, cùng kích thước
 NUM_WORKERS = 8  # Số luồng CPU để load ảnh song song
 MAX_WIDTH = 768  # Max width for resizing images
 PROMPT_TYPE = "ocr"
-MAX_NEW_TOKENS = 80
+MAX_NEW_TOKENS = 100
 OCR_RAW_TEXT_PROMPT = """
 You are an OCR system. Extract all visible text and return plain text only, with NO line breaks (join lines with single spaces).
 
@@ -308,6 +308,7 @@ def ocr_single_video(txt_dir, model, video_name, output_dir, batch_size, *, forc
 
     print(f"\nProcessing: {video_name} ({len(files)} images)")
     results = []
+    has_model_error = False
     n_batches = math.ceil(len(files) / batch_size)
 
     for i in tqdm(range(n_batches), desc=f"Batches ({video_name})"):
@@ -320,6 +321,7 @@ def ocr_single_video(txt_dir, model, video_name, output_dir, batch_size, *, forc
             results.extend(_run_batch_inference(batch_inputs, model, valid_files, i))
         except Exception as e:
             print(f"❌ Lỗi model tại batch {i}: {e}")
+            has_model_error = True
             results.extend(
                 _ocr_result_row(fp, error=f"Model Error: {e}") for fp in valid_files
             )
@@ -327,6 +329,9 @@ def ocr_single_video(txt_dir, model, video_name, output_dir, batch_size, *, forc
     df = pd.DataFrame(results)
     df.to_csv(output_csv, index=False, encoding="utf-8-sig")
     print(f"✅ Saved {len(df)} rows to {output_csv}")
+    if has_model_error:
+        print(f"⚠️  OCR của {video_name} có lỗi model ở ít nhất 1 batch, đánh dấu CHƯA HOÀN TẤT")
+        return False
     return True
 
 
@@ -613,10 +618,14 @@ def main():
         video_steps[video_name] = steps
         all_ok = steps.get("ocr") and steps.get("clean")
         if all_ok:
+            if video_name in failed_videos:
+                failed_videos.remove(video_name)
             if video_name not in completed_videos:
                 completed_videos.append(video_name)
             status = "✅ HOÀN TẤT"
         else:
+            if video_name in completed_videos:
+                completed_videos.remove(video_name)
             if video_name not in failed_videos:
                 failed_videos.append(video_name)
             status = f"⚠️  CHƯA XONG (ocr={steps.get('ocr')}, clean={steps.get('clean')})"

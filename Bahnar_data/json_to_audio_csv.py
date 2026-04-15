@@ -23,6 +23,8 @@ BASE_DIR = Path(os.path.abspath(os.path.join(os.path.dirname(__file__))))
 CSV_DIR = BASE_DIR / "VAD_ASR_results" / "Master" / f"vad_asr_output_{DATE_TAG}"
 AUDIO_ROOT = BASE_DIR / "Raw_videos_data" / f"bahnar_processed_{DATE_TAG}"
 OUTPUT_SEGMENTS_DIR = BASE_DIR / "final_dataset" / f"audio_segments_{DATE_TAG}"
+# Audio_path trong CSV = đường dẫn tương đối tới thư mục chứa file này (OUTPUT_CSV.parent).
+# Ví dụ OUTPUT_CSV = .../manifest_csv/train_....csv → ../audio_segments_<DATE>/file.flac
 OUTPUT_CSV = BASE_DIR / "final_dataset" / f"train_{DATE_TAG}.csv"
 
 SEGMENT_EXT = ".flac"
@@ -247,9 +249,13 @@ def main():
                 continue
             cut_ok += 1
 
+            audio_rel = Path(
+                os.path.relpath(out_path.resolve(), OUTPUT_CSV.parent.resolve())
+            ).as_posix()
+
             all_rows.append({
                 COL_ID: f"{safe_video}_{i}",
-                COL_AUDIO: str(out_path.resolve()),
+                COL_AUDIO: audio_rel,
                 COL_BA: ba.strip(),
                 COL_VI: vi.strip(),
                 COL_EN: "",

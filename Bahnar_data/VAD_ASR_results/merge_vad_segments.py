@@ -16,23 +16,33 @@ import heapq
 from pathlib import Path
 
 import pandas as pd
+from pandas.errors import EmptyDataError
 from transformers import AutoTokenizer
+
+
+def read_csv_or_empty(csv_path: Path) -> pd.DataFrame:
+    """Đọc CSV; file rỗng hoặc không có cột → DataFrame rỗng (không crash)."""
+    try:
+        return pd.read_csv(csv_path)
+    except EmptyDataError:
+        return pd.DataFrame()
 
 
 # =========================
 # CONFIG (EDIT HERE) — đường dẫn tuyệt đối
 # =========================
 BASE = "/home/uet/cuongdam/S2T/Bahnar_data/VAD_ASR_results"
+DATE_TAG = "yt_vtv5_playlist_200"
 IO_PAIRS = [
     # (input_folder, output_folder)
     (
-        f"{BASE}/Master/vad_asr_output_yt_vtv5_14_03_2026",
-        f"{BASE}/Translate/vad_asr_output_merged_silence5.0s_tokens512_yt_vtv5_14_03_2026",
+        f"{BASE}/Master/vad_asr_output_{DATE_TAG}",
+        f"{BASE}/Translate/vad_asr_output_merged_silence5.0s_tokens512_{DATE_TAG}",
     ),
 ]
 SILENCE_THRESHOLD_S = 5.0
 MAX_TOKENS = 512
-TOKENIZER_NAME = "unsloth/Qwen3-4B"
+TOKENIZER_NAME = "unsloth/Qwen3.5-4B"
 
 
 def count_tokens(text: str, tokenizer) -> int:
@@ -173,7 +183,7 @@ def agglomerative_merge(groups: list[SegmentGroup], tokenizer, silence_threshold
 
 
 def process_csv(csv_path: Path, tokenizer, silence_threshold: float, max_tokens: int) -> pd.DataFrame:
-    df = pd.read_csv(csv_path)
+    df = read_csv_or_empty(csv_path)
     if df.empty:
         return pd.DataFrame()
 
@@ -248,7 +258,7 @@ def run_merge(
     total_merged = 0
 
     for csv_path in csv_files:
-        orig_df = pd.read_csv(csv_path)
+        orig_df = read_csv_or_empty(csv_path)
         orig_count = len(orig_df)
 
         merged_df = process_csv(csv_path, tokenizer, silence_threshold, max_tokens)

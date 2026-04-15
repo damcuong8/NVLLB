@@ -1,164 +1,144 @@
 # Bahnar Data Pipeline
 
-Pipeline gán nhãn bán tự động cho dữ liệu tiếng Bahnar (Speech-to-Text).
+Pipeline gán nhãn bán tự động cho dữ liệu tiếng Bahnar (Speech-to-Text, dịch Bahnar→Việt, căn chỉnh với phụ đề OCR, và chuẩn bị manifest huấn luyện).
+
+Chi tiết theo từng thư mục: [Raw_videos_data/README.md](Raw_videos_data/README.md), [VAD_ASR_results/README.md](VAD_ASR_results/README.md), [OCR_results/README.md](OCR_results/README.md).
 
 ## Tổng quan workflow
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  PHASE 1: Thu thập & trích xuất                                         │
-│                                                                         │
-│  Raw_videos_data/run_all.py  (orchestrator)                             │
-│  ├── crawl_bahnar.py  → Crawl video từ gialaitv.vn                      │
-│  ├── process_bahnar.py                                                  │
-│  │   ├── Tải video, tách audio (.m4a) bằng ffmpeg                       │
-│  │   └── Trích subtitle images bằng VideoSubFinder (native Linux)       │
-│  └── → Raw_videos_data/bahnar_processed_*/                              │
-└──────────────┬──────────────────────────────┬───────────────────────────┘
-               │                              │
-               ▼                              ▼
-┌──────────────────────────────────────┐   ┌──────────────────────────────┐
-│  PHASE 2a: VAD + ASR + Dịch + Gộp    │   │  PHASE 2b: OCR subtitle      │
-│                                      │   │                              │
-│  vad_asr_merge_pipeline.py           │   │  batch_ocr_all_videos.py     │
-│  (wrapper gọi 3 bước liên tiếp)      │   │  ├── Qwen3VL trên TXTImages  │
-│                                      │   │  ├── Lọc dòng lỗi            │
-│  ┌─ Bước 1: vad_asr_pipeline.py ──┐  │   │  └── Gộp dòng trùng (fuzzy)  │
-│  │  ├── Silero VAD                │  │   │     → OCR_results/           │
-│  │  ├── ASR (bdq_Latn)            │  │   └──────────────┬───────────────┘
-│  │  └── → transcript Bahnar CSV   │  │                  │
-│  └────────────────────────────────┘  │                  │
-│                                      │                  │
-│  ┌─ Bước 2: translate_transcript ──┐ │                  │
-│  │  ├── T2TT model (checkpoint)    │ │                  │
-│  │  └── → cột Translation trong CSV│ │                  │
-│  └────────────────────────────────┘  │                  │
-│                                      │                  │
-│  ┌─ Bước 3: merge_vad_segments ───┐  │                  │
-│  │  ├── Gộp đoạn silence ≤ 5s     │  │                  │
-│  │  ├── Giới hạn ≤ 512 tokens     │  │                  │
-│  │  └── Tokenizer: Qwen3-4B       │  │                  │
-│  └────────────────────────────────┘  │                  │
-│     → VAD_ASR_results/Translate/     │                  │
-└──────────────┬───────────────────────┘                  │
-               │                                          │
-               ▼                                          ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  PHASE 3: LLM Alignment (Vòng 1)                                        │
-│                                                                         │
-│  generate_prompts_batch.py                                              │
-│  ├── Input: Translate/ (ASR + dịch gộp) + OCR_results/ (tiếng Việt)     │
-│  ├── Tạo prompt cho LLM align OCR ↔ ASR timeline                        │
-│  └── → Prompts_1/                                                       │
-│                                                                         │
-│  LLM alignment (thủ công qua web / run_batch_chunks.py)                 │
-│  └── → Align_result_json/Temp_results/                                  │
-│                                                                         │
-│  backfill_bahnar_transcript.py                                          │
-│  └── Điền vietnamese_translation vào file csv                           │
-└──────────────────────────────────┬──────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  PHASE 1: Thu thập & trích xuất (Raw_videos_data/)                            │
+│  • gialaitv: run_all.py (orchestrator) → crawl_bahnar.py, process_bahnar.py │
+│  • YouTube: crawl_playlist_yt.py, download_and_process_playlist.py          │
+│  → bahnar_processed_<tag>/  (audio .flac + subtitle_images/ TXT/RGB)        │
+└───────────────────────────────┬───────────────────────────────┬───────────────┘
+                                │                               │
+                                ▼                               ▼
+┌───────────────────────────────┴───┐   ┌───────────────────────────────────────┐
+│  PHASE 2a: VAD + ASR + dịch + gộp│   │  PHASE 2b: OCR phụ đề Việt           │
+│  (VAD_ASR_results/)               │   │  (OCR_results/)                       │
+│                                   │   │  batch_ocr_all_videos.py (Qwen3VL)    │
+│  vad_asr_pipeline.py              │   │  → OCR_Vie_txt_<tag>/*.csv           │
+│  • Silero VAD, ASR omniASR_LLM_7B  │   └───────────────────────────────────────┘
+│  • Chia segment: max_duration,     │
+│    min_duration, max_silence       │
+│  • Resume: vad_asr_progress.json   │
+│                                   │
+│  T2TT_bdq-vie/translate_transcript│
+│  → cột Translation               │
+│                                   │
+│  merge_vad_segments.py (silence + │
+│  token limit, Qwen tokenizer)    │
+│                                   │
+│  Hoặc một lệnh:                   │
+│  vad_asr_merge_pipeline.py       │
+│  Hoặc shell: run_full_pipeline.sh │
+│  → Master/vad_asr_output_<tag>/    │
+│  → Translate/...merged_..._<tag>/  │
+└───────────────────┬───────────────┘
+                    │
+                    ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  PHASE 3: LLM alignment — vòng 1 (Translate / segment gộp)                  │
+│   generate_prompts_first_align.py           │
+│  Input: VAD_ASR_results/Translate/ + OCR_results/                           │
+│  → Prompts_Translate/ hoặc Prompts_<type>/                                   │
+│  → Align_result_json/... (JSON rỗng stub + kết quả sau khi chạy LLM)        │
+│                                                                              │
+│  Gọi LLM: thủ công / web, hoặc Vertex batch: gemini_align_call.py           │
+└──────────────────────────────────┬──────────────────────────────────────────┘
                                    │
                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  PHASE 4: Train T2TT model (Bahnar → Việt)                              │
-│                                                                         │
-│  T2TT_bdq-vie/                                                          │
-│  ├── train.py: Unsloth + Qwen3-4B + LoRA                                │
-│  ├── train_kd.py: Knowledge Distillation variant                        │
-│  ├── dataset.py, dataloader.py: Dynamic bucket batching                 │
-│  └── evaluator.py: BLEU, chrF++, COMET                                  │
-└──────────────────────────────────┬──────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  PHASE 4: Huấn luyện T2TT (Bahnar → Việt) — T2TT_bdq-vie/                   │
+│  train.py, train_kd.py, dataset.py, dataloader.py, evaluator.py              │
+└──────────────────────────────────┬──────────────────────────────────────────┘
                                    │
                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  PHASE 5: LLM Alignment (Vòng 2 - Master)                               │
-│  Dịch ASR master bằng model ở trên                                                                       
-│  generate_prompts_batch.py (với Master segments)                        │
-│  └── → Prompts_2/                                                       │
-│                                                                         │
-│  LLM alignment → VAD_ASR_results/Master/                                │
-│  (Kết quả cuối cùng, chất lượng cao hơn Vòng 1)                         │
-└──────────────────────────────────┬──────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  PHASE 5: Vòng 2 — Master (segment chi tiết + dịch model mới)               │
+│  phase4_phase5_pipeline.py: train → inference Master CSV →                  │
+│    generate_prompts_final_align.py (type=Master)                            │
+│  → Prompts_Master/..., Align_result_json/Master_results/...                  │
+│  (Tùy chọn lại gemini_align_call.py cho batch)                              │
+└──────────────────────────────────┬──────────────────────────────────────────┘
                                    │
                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  PHASE 6: Tạo training manifest                                         │
-│                                                                         │
-│  json_to_audio_csv.py            → Cắt audio + manifest CSV             │
-│  remove_empty_translation_rows.py → Lọc dòng trống                      │
-│  translate_viet_to_english_batch.py → Dịch Việt → Anh (Gemini)          │
-│  merge_translations.py           → Gộp bản dịch Anh vào manifest        │
-│                                                                         │
-│  Output: audio_segments_20_01_2026_manifest_with_english.csv            │
-│  Columns: Audio_path | bahnar_transcript | vietnamese | english         │
-└─────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  PHASE 6: Manifest + Việt → Anh (cuối pipeline dữ liệu)                     │
+│  run_backfill_to_prompts.py — gộp 3 bước:                                   │
+│    1) Backfill Translation từ JSON align Master → CSV Master                │
+│    2) Cắt audio + train_<tag>.csv                                           │
+│    3) Prompt TXT Việt→Anh + JSON stub                                        │
+│  Công cụ tách (config trong file): json_to_audio_csv.py, merge_translations.py│
+│  → final_dataset/, viet_to_en_prompts/, viet_to_en_jsons/                    │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Cấu trúc thư mục
+## Cấu trúc thư mục (repo)
 
 ```
 Bahnar_data/
+├── Raw_videos_data/           # Phase 1 — xem README trong thư mục
+├── VAD_ASR_results/           # Phase 2a — VAD/ASR/merge + README
+├── OCR_results/               # Phase 2b — OCR + README
+├── T2TT_bdq-vie/              # Train + inference dịch; translate_transcript.py
 │
-├── 📁 Raw_videos_data/          # Video gốc, audio, subtitle images
-│   ├── crawl_bahnar.py          # [Phase 1] Crawl video từ gialaitv.vn
-│   ├── process_bahnar.py        # [Phase 1] Tải + tách audio + VideoSubFinder
-│   └── run_all.py               # [Phase 1] Orchestrator (config tập trung)
-├── 📁 VAD_ASR_results/          # VAD + ASR + Translate + Merge
-│   ├── vad_asr_pipeline.py      # [Phase 2a] VAD + ASR → transcript CSV
-│   ├── merge_vad_segments.py    # [Phase 2a] Gộp segment theo silence/token
-│   ├── vad_asr_merge_pipeline.py # [Phase 2a] Wrapper chạy 3 bước liên tiếp
-│   ├── Translate/               # Segments gộp (input cho alignment vòng 1)
-│   └── Master/                  # Kết quả cuối (sau alignment vòng 2)
-├── 📁 T2TT_bdq-vie/            # Training + inference pipeline Bahnar→Việt
-│   └── translate_transcript.py  # [Phase 2a] Dịch Bahnar→Việt, thêm cột Translation
-├── 📁 OCR_results/              # OCR subtitle tiếng Việt
-├── 📁 Prompts_1/                # Prompts alignment vòng 1 (từ Translate/)
-├── 📁 Prompts_2/                # Prompts alignment vòng 2 (từ Master/)
-├── 📁 Align_result_json/        # Kết quả LLM alignment (JSON)
-├── 📁 batch_results_*/          # Các round alignment khác nhau
-├── 📁 audio_segments_*/         # Audio đã cắt theo segment
-├── 📁 viet_to_en_*/             # Dịch Việt → Anh
-├── 📁 VideoSubFinder_src/       # VideoSubFinder build từ source (Linux native)
+├── Prompts_*/                 # Prompt alignment (tên folder theo batch/script)
+├── Prompts_Master/            # Prompt vòng 2 (generate_prompts_final_align)
+├── Align_result_json/         # Kết quả căn chỉnh (Translate_results/, Master_results/, …)
+├── batch_results_*/           # Các round thử alignment / batch (lịch sử)
+├── final_dataset/             # Audio cắt + manifest CSV (train_<tag>.csv)
+├── viet_to_en_prompts/        # Prompt dịch Việt → Anh
+├── viet_to_en_jsons/          # JSON kết quả / stub dịch Anh
+├── VideoSubFinder_src/        # Build VideoSubFinder (Linux)
 │
-├── backfill_bahnar_transcript.py # [Phase 3] Điền Bahnar vào alignment JSON
-├── generate_prompts_batch.py    # [Phase 3,5] Tạo prompt cho LLM alignment
-├── run_batch_chunks.py          # [Phase 3] Gọi LLM API (hiện dùng web thủ công)
-├── json_to_audio_csv.py         # [Phase 6] Cắt audio → manifest
-├── remove_empty_translation_rows.py  # [Phase 6] Lọc manifest
-├── translate_viet_to_english_batch.py # [Phase 6] Việt → Anh
-├── merge_translations.py        # [Phase 6] Gộp bản dịch Anh
-├── check_translation_ratio.py   # QA: kiểm tra tỉ lệ dịch
-├── check_translation_errors.py  # QA: kiểm tra lỗi dịch
-├── generate_prompts_eng_vie.py  # Tạo prompt Việt→Anh
-├── generate_prompts_for_finetune.py # Tạo prompt cho finetune
-└── pre_processing_data_text_viba.ipynb # Notebook xử lý text
+├── run_all.py                 # (trong Raw_videos_data; orchestrator gialaitv)
+├── generate_prompts_batch.py  # Prompt alignment (CLI/date_tag)
+├── generate_prompts_first_align.py   # Biến thể cấu hình cứng cho vòng 1
+├── generate_prompts_final_align.py   # Vòng 2 / Master
+├── gemini_align_call.py       # Vertex AI batch Gemini → JSON align
+├── phase4_phase5_pipeline.py  # Train T2TT + inference Master + prompt Master
+├── run_backfill_to_prompts.py # Phase 6: backfill CSV + cắt audio + prompt Việt→Anh
+├── json_to_audio_csv.py       # Cắt segment + manifest (config trong file)
+├── merge_translations.py      # Gộp bản dịch Anh từ JSON vào CSV manifest
+├── translation_qa.py          # QA dịch trên CSV
+├── generate_prompts_eng_vie.py
+└── …
 ```
 
-## Trạng thái hiện tại
+## Script gốc theo phase
 
-Pipeline đã hoàn thành cơ bản. Một số điểm cần lưu ý:
+| Phase | Vị trí / script | Ghi chú |
+|-------|------------------|---------|
+| 1 | `Raw_videos_data/run_all.py`, `process_bahnar.py`, `crawl_bahnar.py` | State trong `State_crawl_videos/` |
+| 1 | `Raw_videos_data/crawl_playlist_yt.py`, `download_and_process_playlist.py` | YouTube + process |
+| 2a | `VAD_ASR_results/vad_asr_pipeline.py` | `--max_silence` chia thêm khi silence giữa speech quá dài |
+| 2a | `VAD_ASR_results/run_full_pipeline.sh`, `run_asr_if_free.sh` | Env `omniasr` / chờ GPU |
+| 2a | `VAD_ASR_results/vad_asr_merge_pipeline.py` | VAD+ASR + translate + merge, resume theo phase |
+| 2b | `OCR_results/batch_ocr_all_videos.py` | Đọc `TXTImages/` |
+| 3–5 | `generate_prompts_*.py`, `gemini_align_call.py` | Tên file CSV: batch mới thường `*.csv`;
+| 4–5 | `phase4_phase5_pipeline.py` | Gọi `train.py` + `translate_transcript` + `generate_prompts_final_align.py` |
+| 6 | `run_backfill_to_prompts.py` | Đường dẫn chuẩn trong script: `Align_result_json/Master_results/align_<tag>` |
+| QA | `translation_qa.py` | Báo cáo trên CSV có `Translation` |
+| Dịch lại CSV | `VAD_ASR_results/backfill_translate.py` | Không nhầm với backfill JSON → CSV của `run_backfill_to_prompts.py` |
 
-- **run_batch_chunks.py**: Import `run_batch_job` (file không tồn tại). Hiện alignment được thực hiện thủ công qua web LLM.
-- **OCR_Vie_clean_recleaned/**: Output từ pipeline cũ (Kaggle), vẫn đang dùng nhưng chưa cập nhật script.
-- **batch_results_\*/**: Mỗi folder là một round alignment khác nhau qua các lần thử nghiệm.
-- **kaggle_output/**: Pipeline ban đầu chạy trên Kaggle, sau chuyển sang local.
-- Các bước còn lẻ tẻ, chưa hoàn toàn tự động end-to-end.
 
-## Dependencies
+## Dependencies (tóm tắt)
 
 - Python 3.10+
-- PyTorch, torchaudio
-- transformers, unsloth, trl, peft
-- chandra (Qwen3VL wrapper)
-- rapidfuzz
-- google-genai (Vertex AI / Gemini)
-- ffmpeg
-- VideoSubFinder CLI build từ source (Linux native, CUDA-enabled)
-- sacrebleu, comet (evaluation)
+- PyTorch, torchaudio; `transformers`, Unsloth/TRL/PEFT (train T2TT)
+- VAD/ASR: Silero, `omnilingual_asr` (env thực tế thường tách, ví dụ `omniasr`)
+- OCR: `chandra` (Qwen3VL), `rapidfuzz`
+- Cloud: `google-genai`, GCS (Vertex batch — `gemini_align_call.py`)
+- Hệ thống: `ffmpeg`, VideoSubFinder (build trong `VideoSubFinder_src/`)
+- Đánh giá: sacrebleu, COMET (trong `T2TT_bdq-vie/`)
 
-## Environment variables
+## Biến môi trường
 
-| File | Key | Mục đích |
-|------|-----|----------|
-| `.env` | `GOOGLE_API_KEY` | Gemini API cho dịch thuật |
-| `T2TT_bdq-vie/.env` | `WANDB_API_KEY` | Weights & Biases logging |
+| Vị trí | Biến | Mục đích |
+|--------|------|----------|
+| `.env` (repo gốc) | `GOOGLE_API_KEY` hoặc tương đương | Gemini / API tùy script |
+| Vertex batch | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_APPLICATION_CREDENTIALS` | `gemini_align_call.py` |
+| `T2TT_bdq-vie/.env` | `WANDB_API_KEY` | Logging huấn luyện (nếu bật) |

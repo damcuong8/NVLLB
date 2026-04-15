@@ -5,6 +5,7 @@ Handles model creation, FSDP wrapping, and distributed setup
 
 import os
 import logging
+import importlib
 from functools import partial
 
 import torch
@@ -16,12 +17,33 @@ from torch.distributed.fsdp import (
     CPUOffload,
 )
 
-from speech2text_model_v2 import SeamlessM4Tv2ForSpeechToText, SeamlessM4Tv2ForTextToText
 from seamless_m4t_v2_config import SeamlessM4Tv2Config
 from configs import TrainingConfig, FSDPStudentConfig, FSDPTeacherConfig
 
 
 logger = logging.getLogger(__name__)
+
+
+def _load_model_classes(module_name: str):
+    """Load model classes from a configurable Python module path."""
+    try:
+        model_module = importlib.import_module(module_name)
+    except ImportError as exc:
+        raise ImportError(
+            f"Cannot import model module '{module_name}'. "
+            "Please check TrainingConfig.model_module_name."
+        ) from exc
+
+    try:
+        s2t_cls = getattr(model_module, "SeamlessM4Tv2ForSpeechToText")
+        t2t_cls = getattr(model_module, "SeamlessM4Tv2ForTextToText")
+    except AttributeError as exc:
+        raise AttributeError(
+            f"Module '{module_name}' must define "
+            "'SeamlessM4Tv2ForSpeechToText' and 'SeamlessM4Tv2ForTextToText'."
+        ) from exc
+
+    return s2t_cls, t2t_cls
 
 
 def setup_distributed():
@@ -59,6 +81,9 @@ def cleanup_distributed():
 def load_pretrained_model(config: TrainingConfig):
     """Load pretrained model"""
     logger.info(f"Loading model configuration from {config.model_name_or_path}")
+    model_module_name = getattr(config, "model_module_name", "speech2text_model_v2")
+    model_s2t_cls, model_t2t_cls = _load_model_classes(model_module_name)
+    logger.info("Using model classes from module: %s", model_module_name)
     
     # Create model config
     model_config = SeamlessM4Tv2Config()
@@ -82,12 +107,33 @@ def load_pretrained_model(config: TrainingConfig):
     logger.info("Loading pretrained weights!")
     hf_token = os.getenv("HF_TOKEN") or None
 
-    model = SeamlessM4Tv2ForSpeechToText.from_pretrained(
-        config.hf_repo_id,
+    # Prefer local snapshot path to avoid re-downloading.
+    # `cache_dir` is NOT a "load from here" directory; it's where HF stores its own cache.
+    pretrained_source = config.hf_repo_id
+    local_snapshot = getattr(config, "model_name_or_path", None)
+    if local_snapshot and os.path.isdir(local_snapshot):
+        pretrained_source = local_snapshot
+
+    hf_cache_dir = getattr(config, "hf_cache_dir", None)
+    force_download = bool(getattr(config, "force_download", False))
+    local_files_only = (pretrained_source == local_snapshot) and (not force_download)
+
+    logger.info(
+        "from_pretrained source=%s local_files_only=%s cache_dir=%s force_download=%s",
+        pretrained_source,
+        local_files_only,
+        hf_cache_dir,
+        force_download,
+    )
+
+    model = model_s2t_cls.from_pretrained(
+        pretrained_source,
         config=model_config,
-        cache_dir="hf_models/seamless-m4t-v2-large/",
-        token=hf_token,
+        cache_dir=hf_cache_dir,
+        token=None if local_files_only else hf_token,
         low_cpu_mem_usage=False,
+        local_files_only=local_files_only,
+        force_download=force_download,
     )
     
     # DEBUG: Verify config values in loaded model
@@ -115,14 +161,17 @@ def load_pretrained_model(config: TrainingConfig):
 
     teacher_model = None
     if config.use_kd:
+        from speech2text_model_v2 import SeamlessM4Tv2ForTextToText
         logger.info("Loading teacher model!")
         hf_token = os.getenv("HF_TOKEN") or None
         teacher_model = SeamlessM4Tv2ForTextToText.from_pretrained(
-            config.hf_repo_id,
+            pretrained_source,
             config=model_config,
-            cache_dir="hf_models/seamless-m4t-v2-large/",
-            token=hf_token,
+            cache_dir=hf_cache_dir,
+            token=None if local_files_only else hf_token,
             low_cpu_mem_usage=False,
+            local_files_only=local_files_only,
+            force_download=force_download,
         )
         logger.info(f"✓ Teacher model loaded!")
 
@@ -228,7 +277,10 @@ def wrap_model_with_fsdp(
         logger.info(f"Using mixed precision: {config.mixed_precision_dtype}")
     
     # Get auto wrap policy
-    auto_wrap_policy = FSDPStudentConfig.get_auto_wrap_policy(model_config)
+    auto_wrap_policy = FSDPStudentConfig.get_auto_wrap_policy(
+        model_config,
+        model_module_name=getattr(config, "model_module_name", "speech2text_model_v2"),
+    )
     
     # CPU offload config
     cpu_offload_config = CPUOffload(offload_params=True) if config.cpu_offload else None
@@ -310,7 +362,10 @@ def wrap_teacher_model_with_fsdp(
         logger.info(f"Using mixed precision: {config.mixed_precision_dtype_teacher}")
     
     # Get auto wrap policy
-    auto_wrap_policy = FSDPTeacherConfig.get_auto_wrap_policy_teacher(model_config)
+    auto_wrap_policy = FSDPTeacherConfig.get_auto_wrap_policy_teacher(
+        model_config,
+        model_module_name=getattr(config, "model_module_name", "speech2text_model_v2"),
+    )
     
     # CPU offload config
     cpu_offload_config = CPUOffload(offload_params=True) if config.cpu_offload_teacher else None

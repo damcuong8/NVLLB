@@ -69,6 +69,7 @@ class CurriculumTrainer:
         self.stage_steps = stage_steps or {}
         if not self.stage_steps:
             logger.warning("Stage steps not provided; KD alpha will fall back to per-stage schedule.")
+        self.total_training_steps = sum(self.stage_steps.values()) if self.stage_steps else 0
         
         # Setup AMP
         self.use_amp = getattr(config, "use_amp", True) and torch.cuda.is_available()
@@ -111,6 +112,20 @@ class CurriculumTrainer:
         
         
         logger.info(f"Trainer initialized (AMP={self.use_amp}, rank={rank})")
+
+    def _apply_weight_decay_schedule(self):
+        """Linearly decay weight decay from initial value to configured final value."""
+        if not getattr(self.config, "use_weight_decay_schedule", True):
+            return
+        if self.total_training_steps <= 0:
+            return
+
+        current_step = min(self.global_step + 1, self.total_training_steps)
+        progress = current_step / float(self.total_training_steps)
+        target_wd = float(getattr(self.config, "weight_decay_end", 0.0))
+        for group in self.optimizer.param_groups:
+            initial_wd = group.get("initial_weight_decay", group.get("weight_decay", 0.0))
+            group["weight_decay"] = initial_wd + (target_wd - initial_wd) * progress
     
     def _get_next_batch(self):
         """Get next batch from dataloader, cycling if needed"""
@@ -291,6 +306,16 @@ class CurriculumTrainer:
                     decoder_input_ids=batch.get("decoder_input_ids"),
                     decoder_attention_mask=batch.get("decoder_attention_mask")
                 )
+        
+        # Clone tensors to prevent CUDA graph buffer overwrite when the
+        # student model runs next with reduce-overhead compile mode.
+        if teacher_outputs is not None:
+            if hasattr(teacher_outputs, 'logits') and teacher_outputs.logits is not None:
+                teacher_outputs.logits = teacher_outputs.logits.clone()
+            if hasattr(teacher_outputs, 'encoder_last_hidden_state') and teacher_outputs.encoder_last_hidden_state is not None:
+                teacher_outputs.encoder_last_hidden_state = teacher_outputs.encoder_last_hidden_state.clone()
+            if hasattr(teacher_outputs, 'encoder_attention_mask') and teacher_outputs.encoder_attention_mask is not None:
+                teacher_outputs.encoder_attention_mask = teacher_outputs.encoder_attention_mask.clone()
         
         return teacher_outputs
     
@@ -497,6 +522,8 @@ class CurriculumTrainer:
             self.scheduler.step()
         except Exception as e:
             logger.debug(f"Scheduler step failed: {e}")
+
+        self._apply_weight_decay_schedule()
         
         # Zero gradients
         self.optimizer.zero_grad(set_to_none=True)

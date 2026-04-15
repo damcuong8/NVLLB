@@ -4,12 +4,117 @@ Utility functions for training SeamlessM4T v2 with FSDP
 
 import os
 import json
-import torch
 import logging
+import random
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 
+import numpy as np
+import torch
+
 logger = logging.getLogger(__name__)
+
+
+def load_env_file(env_path: str = "./key.env") -> Dict[str, str]:
+    """
+    Load environment variables from a .env file
+
+    Args:
+        env_path: Path to the .env file
+
+    Returns:
+        Dictionary of environment variables
+    """
+    env_vars: Dict[str, str] = {}
+    if os.path.exists(env_path):
+        with open(env_path, "r") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    key, value = line.split("=", 1)
+                    env_vars[key] = value.strip('"')
+                    os.environ[key] = value.strip('"')
+        logger.info(f"Loaded environment variables from {env_path}")
+    else:
+        logger.warning(f"Environment file not found: {env_path}")
+    return env_vars
+
+
+def setup_logging(output_dir: str = "./output") -> logging.Logger:
+    """
+    Setup logging to both console and file.
+
+    Args:
+        output_dir: Directory to save log file
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    log_file = os.path.join(output_dir, "training.log")
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+    root_logger.handlers = []
+
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.INFO)
+    console_formatter = logging.Formatter(
+        "%(asctime)s - %(levelname)s - %(name)s - %(message)s",
+        datefmt="%m/%d/%Y %H:%M:%S",
+    )
+    console_handler.setFormatter(console_formatter)
+    root_logger.addHandler(console_handler)
+
+    file_handler = logging.FileHandler(log_file, mode="a", encoding="utf-8")
+    file_handler.setLevel(logging.INFO)
+    file_formatter = logging.Formatter(
+        "%(asctime)s - %(levelname)s - %(name)s - %(message)s",
+        datefmt="%m/%d/%Y %H:%M:%S",
+    )
+    file_handler.setFormatter(file_formatter)
+    root_logger.addHandler(file_handler)
+    logger.info(f"Logging to file: {log_file}")
+
+    return root_logger
+
+
+def set_seed(seed: int) -> None:
+    """Set random seed for reproducibility"""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    logger.info(f"Random seed set to {seed}")
+
+
+def init_wandb_if_enabled(config: Any) -> None:
+    """
+    Initialize Weights & Biases when ``config.use_wandb`` is true.
+    Call after environment variables (e.g. WANDB_API_KEY) are loaded.
+    """
+    if not getattr(config, "use_wandb", False):
+        return
+    import wandb
+
+    wandb_api_key = os.getenv("WANDB_API_KEY")
+    if wandb_api_key:
+        logger.info("WANDB_API_KEY found in environment - wandb will authenticate automatically")
+    else:
+        logger.warning("WANDB_API_KEY not found in environment variables")
+
+    wandb.init(
+        project=config.wandb_project,
+        name=config.wandb_run_name,
+        config=vars(config),
+    )
+    logger.info(f"Initialized wandb project: {config.wandb_project}")
+
+
+def finish_wandb_if_enabled(config: Any) -> None:
+    """End the Weights & Biases run when ``config.use_wandb`` is true."""
+    if not getattr(config, "use_wandb", False):
+        return
+    import wandb
+
+    wandb.finish()
 
 
 def format_time(seconds: float) -> str:

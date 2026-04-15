@@ -24,6 +24,11 @@ import torch.utils.checkpoint
 from torch import Tensor, nn
 from torch.nn import CrossEntropyLoss
 from torch.nn import functional as F
+try:
+    from transformers import initialization as init
+except ImportError:
+    # Newer transformers versions no longer expose this helper at top-level.
+    from torch.nn import init
 
 from transformers.activations import ACT2FN
 from transformers.cache_utils import Cache, DynamicCache, EncoderDecoderCache
@@ -1471,9 +1476,14 @@ class SeamlessM4Tv2PreTrainedModel(PreTrainedModel):
         """Initialize the weights"""
         std = self.config.initializer_range
         if isinstance(module, nn.Linear):
-            module.weight.data.normal_(mean=0.0, std=std)
+            if module.bias is None and module.out_features == 1:
+                # Attention-residual projection heads start from zero so the
+                # residual mixing is neutral at initialization.
+                init.zeros_(module.weight)
+            else:
+                init.normal_(module.weight, mean=0.0, std=std)
             if module.bias is not None:
-                module.bias.data.zero_()
+                init.zeros_(module.bias)
         elif isinstance(module, nn.Embedding):
             module.weight.data.normal_(mean=0.0, std=std)
             if module.padding_idx is not None:

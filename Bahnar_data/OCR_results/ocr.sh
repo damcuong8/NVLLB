@@ -6,8 +6,8 @@ set -euo pipefail
 # Delay before first GPU check (seconds)
 # If you want the original behavior of "2 hours", set this to 7200.
 DELAY_SECONDS=0
-GPU_INDEX=1
-MEMORY_THRESHOLD_MIB=40000       # < 20 GiB ~= 20000 MiB
+GPU_INDEX=0
+MEMORY_THRESHOLD_MIB=4000       # < 20 GiB ~= 20000 MiB
 CHECK_INTERVAL_SECONDS=60
 TARGET_SCRIPT="/home/uet/cuongdam/S2T/Bahnar_data/OCR_results/batch_ocr_all_videos.py"
 LOG_FILE="/home/uet/cuongdam/S2T/Bahnar_data/OCR_results/ocr.log"

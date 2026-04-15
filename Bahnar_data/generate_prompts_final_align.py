@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 BASE_DIR = Path(__file__).resolve().parent
-DEFAULT_DATE_TAG = "yt_vtv5_14_03_2026"
+DEFAULT_DATE_TAG = "yt_vtv5_playlist_200"
 DEFAULT_TYPE_PROMPT = "Master"
 
 
@@ -16,13 +16,13 @@ def create_empty_result_jsons(asr_dir: str, result_dir: str):
     Tạo sẵn các file JSON rỗng ([]) trong RESULT_DIR.
     Tên file = tên video (từ ASR): ví dụ Tong-hop-BAHNAR_2_3_2026_TL2954_new.json
     """
-    asr_files = glob.glob(os.path.join(asr_dir, "*_vad_asr.csv"))
+    asr_files = glob.glob(os.path.join(asr_dir, "*.csv"))
     created = 0
     for asr_path in asr_files:
         asr_filename = os.path.basename(asr_path)
-        if not asr_filename.endswith("_vad_asr.csv"):
+        if not asr_filename.endswith(".csv"):
             continue
-        base_name = asr_filename.replace("_vad_asr.csv", "")
+        base_name = os.path.splitext(asr_filename)[0]
         json_path = os.path.join(result_dir, f"{base_name}.json")
         with open(json_path, "w", encoding="utf-8") as f:
             f.write("[]")
@@ -86,16 +86,16 @@ def generate_full_prompt(asr_df, ocr_df):
             except (ValueError, TypeError):
                 continue
     
-    # 3. Đóng gói vào template prompt cũ (chỉ sửa đoạn mô tả nguồn input)
-    prompt = f"""You are a professional bilingual subtitle editor (Bahnar - Vietnamese).
-    Your task is to synchronize the entire list of Vietnamese subtitles (from fragmented OCR sources) onto a standard timeline (derived from Machine Translation with existing timestamps) for a full-length video.
+    # 3. Template prompt: vai trò + nguyên tắc (MT = gợi ý, OCR = chữ chuẩn; không bỏ trống vì MT lệch)
+    prompt = f"""You are a **subtitle timeline aligner**. The video is Bahnar-language content, but your inputs are **Vietnamese only**: (A) a fixed **Master Timeline** with machine-translated Vietnamese plus timestamps, and (B) **OCR lines**—on-screen Vietnamese subtitles that are the **ground truth** for what actually appeared.
+    Your job: for **each** Master Timeline segment, assign the correct Vietnamese text by **pulling from the OCR pool texts** and fitting it to that segment’s time window and story flow. The Master Timeline is mainly for **segment boundaries and rough timing**;
 
 IMPORTANT PRINCIPLES:
 1. **Global Context:** You are provided with the ENTIRE dataset. Look through from beginning to end to ensure narrative continuity.
-2. **Alignment:** Rely on timestamps as a primary hint, but prioritize **Semantics** to decide which OCR Vietnamese sentence matches the Machine Translation sentence in the Master Timeline.
+2. **Alignment:** Rely on timestamps and **Semantics** to decide which OCR Vietnamese sentence matches the Machine Translation sentence in the Master Timeline.
   - OCR and Master Timeline timestamps may deviate by a few seconds so we need to align the sentence base largely on the meaning of the sentence.
   - One Master Timeline segment may contain multiple merged OCR lines.
-  - One OCR sentence may be cut across two Master Timeline segments (please break the sentence base on the meaning).
+  - One OCR sentence can be cut across two Master Timeline segments. So if machine-translated Vietnamese supports break OCR in two parts, align the sentence by the meaning.
 3. **Filtering:** Remove garbage OCR lines (names, titles, background text that is not dialogue) if they do not match the content of the Master Timeline.
   - **Overlapping Text Errors:** Sometimes dialogue text merges with background text (location names, person names) creating a chaotic string.
   - *Example:* "Chí Sí Mẹ bảo nó đi học mà nó không chịu đi. Lóng Mòp, Khoang, Tuy Phước, Bình Tuy."
@@ -175,7 +175,7 @@ def run_generate_prompts(
     os.makedirs(output_dir, exist_ok=True)
     os.makedirs(result_dir, exist_ok=True)
 
-    asr_files = glob.glob(os.path.join(asr_dir, "*_vad_asr.csv"))
+    asr_files = glob.glob(os.path.join(asr_dir, "*.csv"))
     print(f"Found {len(asr_files)} ASR files.")
 
     # Tạo sẵn các file JSON rỗng theo tên video trong RESULT_DIR
@@ -188,13 +188,8 @@ def run_generate_prompts(
     for asr_path in asr_files:
         asr_filename = os.path.basename(asr_path)
 
-        # OCR mới: file cùng tên base nhưng đuôi .csv (không _cleaned)
-        # VD: Tong-hop-BAHNAR_2_2_2026_TL3005_new_vad_asr.csv -> Tong-hop-BAHNAR_2_2_2026_TL3005_new.csv
-        if asr_filename.endswith("_vad_asr.csv"):
-            ocr_filename = asr_filename.replace("_vad_asr.csv", ".csv")
-        else:
-            print(f"Skipping {asr_filename} (does not end with _vad_asr.csv)")
-            continue
+        # OCR mới: dùng cùng tên với ASR.
+        ocr_filename = asr_filename
 
         ocr_path = os.path.join(ocr_dir, ocr_filename)
         if not os.path.exists(ocr_path):
@@ -239,8 +234,8 @@ def run_generate_prompts(
             full_prompt = generate_full_prompt(asr_df, ocr_df)
 
             # Output filename
-            base_name = asr_filename.replace("_vad_asr.csv", "")
-            output_filename = f"prompt_{base_name}.txt"
+            base_name = os.path.splitext(asr_filename)[0]
+            output_filename = f"{base_name}.txt"
             output_path = os.path.join(output_dir, output_filename)
 
             with open(output_path, "w", encoding="utf-8") as f:
@@ -283,10 +278,10 @@ def main():
     type_prompt = args.type_prompt
 
     asr_dir = args.asr_dir or str(
-        BASE_DIR / f"VAD_ASR_results/{type_prompt}/vad_asr_output_{date_tag}"
+        BASE_DIR / f"VAD_ASR_results/{type_prompt}/{date_tag}"
     )
     ocr_dir = args.ocr_dir or str(BASE_DIR / f"OCR_results/OCR_Vie_txt_{date_tag}")
-    output_dir = args.output_dir or str(BASE_DIR / f"Prompts_{type_prompt}/prompts_output_{date_tag}")
+    output_dir = args.output_dir or str(BASE_DIR / f"Prompts_{type_prompt}/{date_tag}")
     result_dir = args.result_dir or str(BASE_DIR / f"Align_result_json/{type_prompt}_results/align_{date_tag}")
 
     stats = run_generate_prompts(

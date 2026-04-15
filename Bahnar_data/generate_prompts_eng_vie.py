@@ -17,7 +17,7 @@ from typing import Dict, List, Optional
 # ===== Config =====
 DATE_TAG = "22_03_2026"
 INPUT_CSV = Path(f"/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/train_{DATE_TAG}.csv")
-DEFAULT_PROMPTS_DIR = Path(f"/home/uet/cuongdam/S2T/Bahnar_data/viet_to_en_prompts/prompts_{DATE_TAG}")
+DEFAULT_PROMPTS_DIR = Path(f"/home/uet/cuongdam/S2T/Bahnar_data/viet_to_en_prompts/{DATE_TAG}")
 DEFAULT_JSON_STUBS_DIR = Path(
     f"/home/uet/cuongdam/S2T/Bahnar_data/viet_to_en_jsons/Translate_{DATE_TAG}"
 )

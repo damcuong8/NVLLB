@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Any, Tuple
 
 import torch
 from torch.nn.parallel import DistributedDataParallel as DDP
@@ -157,6 +158,115 @@ def get_torch_dtype(config) -> torch.dtype:
         "bfloat16": torch.bfloat16,
     }
     return dtype_map.get(dtype_str, torch.float32)
+
+
+def load_unsloth_lora_student(config: dict) -> Tuple[Any, Any]:
+    """
+    Load base model + LoRA từ config (SFT student, không quant 4/8 bit).
+    Cache: HF_HOME (thường được load_json_config set từ config.cache_dir).
+    """
+    from unsloth import FastLanguageModel
+
+    model_config = config["model"]
+    lora_config = config["lora"]
+    model_name = model_config["model_name"]
+    max_seq_length = model_config["max_seq_length"]
+    dtype = get_torch_dtype(config)
+    cache_dir = os.environ.get("HF_HOME") or None
+
+    print(f"\n{'='*70}")
+    print(f"📦 ĐANG LOAD MODEL")
+    print("="*70)
+    print(f"   Model: {model_name}")
+    print(f"   Max sequence length: {max_seq_length}")
+    print(f"   Dtype: {dtype}")
+    if cache_dir:
+        print(f"   Cache dir: {cache_dir}")
+
+    model, tokenizer = FastLanguageModel.from_pretrained(
+        model_name=model_name,
+        max_seq_length=max_seq_length,
+        dtype=dtype,
+        device_map=None,
+        load_in_4bit=False,
+        load_in_8bit=False,
+        cache_dir=cache_dir,
+    )
+
+    print("\n   Cấu hình LoRA adapters...")
+    print(f"   - LoRA r: {lora_config['lora_r']}")
+    print(f"   - LoRA alpha: {lora_config['lora_alpha']}")
+    print(f"   - LoRA dropout: {lora_config['lora_dropout']}")
+
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=lora_config["lora_r"],
+        target_modules=lora_config["target_modules"],
+        lora_alpha=lora_config["lora_alpha"],
+        lora_dropout=lora_config["lora_dropout"],
+        bias=lora_config["bias"],
+        use_gradient_checkpointing=lora_config["use_gradient_checkpointing"],
+        random_state=lora_config["random_state"],
+        use_rslora=lora_config["use_rslora"],
+        loftq_config=lora_config.get("loftq_config") or {},
+    )
+
+    if lora_config.get("train_full_embed_tokens", False):
+        try:
+            embed = model.get_input_embeddings()
+            if embed is not None and hasattr(embed, "weight"):
+                embed.weight.requires_grad_(True)
+                print("   ✅ Đã bật train full cho embed_tokens (toàn bộ embedding matrix).")
+        except Exception as e:
+            print(f"   ⚠️ Không thể bật train full cho embed_tokens: {e}")
+
+    print("   ✅ Model đã sẵn sàng!")
+    print("   ℹ️  Model sẽ được compile bởi SFTConfig nếu torch_compile=True")
+    return model, tokenizer
+
+
+def load_unsloth_lora_from_checkpoint(config: dict, checkpoint_path) -> Tuple[Any, Any]:
+    """
+    Load student từ thư mục checkpoint (adapter + base), rồi FastLanguageModel.for_training().
+    """
+    from unsloth import FastLanguageModel
+
+    model_config = config["model"]
+    max_seq_length = model_config["max_seq_length"]
+    dtype = get_torch_dtype(config)
+
+    checkpoint_path = Path(checkpoint_path)
+    print(f"\n{'='*70}")
+    print(f"📦 ĐANG LOAD MODEL TỪ CHECKPOINT (Native Unsloth)")
+    print("="*70)
+    print(f"   Checkpoint: {checkpoint_path}")
+    print(f"   Max sequence length: {max_seq_length}")
+    print(f"   Dtype: {dtype}")
+
+    if not checkpoint_path.exists():
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")
+
+    cache_dir = os.environ.get("HF_HOME") or None
+    model, tokenizer = FastLanguageModel.from_pretrained(
+        model_name=str(checkpoint_path),
+        max_seq_length=max_seq_length,
+        dtype=dtype,
+        device_map=None,
+        load_in_4bit=False,
+        load_in_8bit=False,
+        cache_dir=cache_dir,
+    )
+
+    print("   ⚙️  Switching to training mode via FastLanguageModel.for_training()...")
+    FastLanguageModel.for_training(model)
+
+    trainable_params, all_param = model.get_nb_trainable_parameters()
+    print(
+        f"   📊 Trainable params: {trainable_params:,d} || All params: {all_param:,d} "
+        f"|| Trainable%: {100 * trainable_params / all_param:.4f}%"
+    )
+    print("   ✅ Model đã load từ checkpoint và sẵn sàng train!")
+    return model, tokenizer
 
 
 def get_cache_dir(config):

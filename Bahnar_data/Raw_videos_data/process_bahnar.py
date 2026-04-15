@@ -21,7 +21,7 @@ if hasattr(sys.stderr, "reconfigure"):
 # ==================== CẤU HÌNH XỬ LÝ VIDEO ====================
 OUTPUT_BASE_DIR = "/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/bahnar_processed_yt_vtv5_14_03_2026"
 INPUT_VIDEOS_DIR_DEFAULT = "/home/uet/cuongdam/S2T/Bahnar_data/Raw_videos_data/Bahnar_yt_vtv5"  # Thư mục video mặc định khi dùng --input-dir
-VIDEO_EXT_DEFAULT = ".mkv"  # Đuôi file video mặc định (.mp4, .mkv, ...)
+VIDEO_EXT_DEFAULT = ".mp4"  # Đuôi file video mặc định (.mp4, .mkv, ...)
 PROGRESS_FILE = "processing_progress.json"
 
 VSF_EXE = r"/home/uet/cuongdam/S2T/Bahnar_data/VideoSubFinder_src/linux_build/install/VideoSubFinder/VideoSubFinderWXW"

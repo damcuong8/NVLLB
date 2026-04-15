@@ -315,7 +315,7 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         var_pred_dropout=0.5,
         vocoder_offset=4,
         # attention residual config (0 = disabled)
-        conformer_attn_res_block_size=0,
+        speech_encoder_attn_res_block_size=24,
         encoder_attn_res_block_size=0,
         decoder_attn_res_block_size=0,
         **kwargs,
@@ -421,9 +421,8 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         self.vocoder_offset = vocoder_offset
 
         # attention residual
-        self.conformer_attn_res_block_size = conformer_attn_res_block_size
+        self.speech_encoder_attn_res_block_size = speech_encoder_attn_res_block_size
         self.encoder_attn_res_block_size = encoder_attn_res_block_size
         self.decoder_attn_res_block_size = decoder_attn_res_block_size
-
 
 __all__ = ["SeamlessM4Tv2Config"]

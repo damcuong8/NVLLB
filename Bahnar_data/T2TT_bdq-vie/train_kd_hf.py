@@ -751,23 +751,31 @@ class BahnarT2TTTrainer:
             callbacks.append(SharedDDPStaticGraphCallback())
         
         # Determine which trainer class to use
-        trainer_cls = DynamicSFTTrainer
-        trainer_kwargs = {
-            "max_tokens_per_batch": training_config.get("max_tokens_per_batch", 20480),
-            "mode": training_config.get("batch_mode", "random"),
-            "batch_size_multiple": training_config.get("batch_size_multiple", 8),
-        }
-        print(
-            "   📦 Dynamic batching config: "
-            f"mode={trainer_kwargs['mode']}, "
-            f"max_tokens_per_batch={trainer_kwargs['max_tokens_per_batch']}, "
-            f"batch_size_multiple={trainer_kwargs['batch_size_multiple']}"
-        )
+        use_dynamic_batching = training_config.get("use_dynamic_batching", True)
+        trainer_cls = DynamicSFTTrainer if use_dynamic_batching else SFTTrainer
+        trainer_kwargs = {}
+        if use_dynamic_batching:
+            trainer_kwargs.update({
+                "max_tokens_per_batch": training_config.get("max_tokens_per_batch", 20480),
+                "mode": training_config.get("batch_mode", "random"),
+                "batch_size_multiple": training_config.get("batch_size_multiple", 8),
+                "dataloader_num_workers": training_config.get("dataloader_num_workers", 8),
+                "dataloader_prefetch_factor": training_config.get("dataloader_prefetch_factor", 2),
+                "dataloader_pin_memory": training_config.get("dataloader_pin_memory", True),
+            })
+            print(
+                "   📦 Dynamic batching enabled: "
+                f"mode={trainer_kwargs['mode']}, "
+                f"max_tokens_per_batch={trainer_kwargs['max_tokens_per_batch']}, "
+                f"batch_size_multiple={trainer_kwargs['batch_size_multiple']}"
+            )
+        else:
+            print("   📦 Dynamic batching disabled: using standard fixed batch sampler.")
         
         kd_config = self.config.get("knowledge_distillation", {})
         if kd_config.get("enabled", False) and self.teacher_model is not None:
-            # Dùng trainer mix KDDynamicSFTTrainer: vừa có KD vừa có dynamic batching.
-            trainer_cls = KDDynamicSFTTrainer
+            # Dùng trainer mix theo chế độ batching.
+            trainer_cls = KDDynamicSFTTrainer if use_dynamic_batching else KDSFTTrainer
             kd_text_tokenizer = self.tokenizer
             if not (hasattr(kd_text_tokenizer, "encode") and hasattr(kd_text_tokenizer, "convert_tokens_to_ids")):
                 kd_text_tokenizer = getattr(self.tokenizer, "tokenizer", None)
@@ -784,7 +792,10 @@ class BahnarT2TTTrainer:
                 "kd_temperature": kd_config.get("temperature", 2.0),
                 "text_tokenizer": kd_text_tokenizer,
             })
-            print(f"   🚀 Using KDDynamicSFTTrainer with alpha={trainer_kwargs['kd_alpha']}, temp={trainer_kwargs['kd_temperature']}")
+            print(
+                f"   🚀 Using {trainer_cls.__name__} "
+                f"with alpha={trainer_kwargs['kd_alpha']}, temp={trainer_kwargs['kd_temperature']}"
+            )
         
         trainer = trainer_cls(
             model=self.model,

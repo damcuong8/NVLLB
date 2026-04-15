@@ -14,6 +14,45 @@ from configs import TrainingConfig
 logger = logging.getLogger(__name__)
 
 
+def _log_trainable_breakdown(model: nn.Module):
+    """Log compact trainable-parameter breakdown for debugging stage setup."""
+    buckets = {
+        "speech_encoder": 0,
+        "text_decoder": 0,
+        "text_encoder": 0,
+        "lm_head": 0,
+        "attn_res": 0,
+        "others": 0,
+    }
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        n = param.numel()
+        if "speech_encoder" in name:
+            buckets["speech_encoder"] += n
+        elif "text_decoder" in name:
+            buckets["text_decoder"] += n
+        elif "text_encoder" in name:
+            buckets["text_encoder"] += n
+        elif "lm_head" in name:
+            buckets["lm_head"] += n
+        else:
+            buckets["others"] += n
+
+        if "attn_res" in name or "residual" in name:
+            buckets["attn_res"] += n
+
+    logger.info(
+        "Trainable breakdown | speech_encoder=%s | text_decoder=%s | text_encoder=%s | lm_head=%s | attn_res=%s | others=%s",
+        f"{buckets['speech_encoder']:,}",
+        f"{buckets['text_decoder']:,}",
+        f"{buckets['text_encoder']:,}",
+        f"{buckets['lm_head']:,}",
+        f"{buckets['attn_res']:,}",
+        f"{buckets['others']:,}",
+    )
+
+
 def freeze_module(module: nn.Module, freeze: bool = True):
     """
     Freeze or unfreeze a module.
@@ -60,6 +99,7 @@ def setup_stage_a(model: nn.Module, config: TrainingConfig):
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     logger.info(f"Trainable parameters: {trainable_params:,} / {total_params:,} ({100*trainable_params/total_params:.2f}%)")
+    _log_trainable_breakdown(model)
 
 
 def setup_stage_b(
@@ -140,6 +180,7 @@ def setup_stage_b(
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     logger.info(f"Trainable parameters: {trainable_params:,} / {total_params:,} ({100*trainable_params/total_params:.2f}%)")
+    _log_trainable_breakdown(model)
 
 
 def setup_stage_c(model: nn.Module, config: TrainingConfig):
@@ -169,6 +210,7 @@ def setup_stage_c(model: nn.Module, config: TrainingConfig):
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     logger.info(f"Trainable parameters: {trainable_params:,} / {total_params:,} ({100*trainable_params/total_params:.2f}%)")
+    _log_trainable_breakdown(model)
 
 
 def _safe_progress(value: float, length: int) -> float:

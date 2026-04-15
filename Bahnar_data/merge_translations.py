@@ -16,7 +16,9 @@ Usage:
 
 import csv
 import json
+import re
 import sys
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from itertools import combinations
 from pathlib import Path
@@ -38,7 +40,8 @@ def canonical_video_name(name: str) -> str:
     Normalize video name để map ổn định giữa CSV và JSON.
     Một số nguồn dùng [TIẾNG_BA_NA], nguồn khác đã đổi [] -> _.
     """
-    return name.replace("[", "_").replace("]", "_")
+    normalized = name.replace("[", "_").replace("]", "_")
+    return re.sub(r"_\d+_\d+$", "", normalized)
 
 
 def load_translations(translate_dir: Path) -> dict[str, dict[str, str]]:
@@ -101,6 +104,10 @@ def parse_audio_stem(audio_path: str) -> tuple[str, str] | tuple[None, None]:
     '/path/to/TS-Bahnar-6h50-SANG-01-02-2026_new-1_0.flac'
       -> video_name = 'TS-Bahnar-6h50-SANG-01-02-2026_new-1'
          seg_id    = '0'
+
+    Strips trailing underscores from video_name so that names like
+    'zwF6T7LSX4_' (from audio 'zwF6T7LSX4__0.flac') match the JSON
+    stub stem 'zwF6T7LSX4'.
     """
     stem = Path(audio_path).stem  # drop extension
     idx = stem.rfind("_")
@@ -143,6 +150,79 @@ def check_csv_json_count_mismatch(
                 f"  [ERROR] Count mismatch '{video_name}': csv_rows={csv_rows}, json_keys={json_keys}"
             )
     return mismatches
+
+
+# ─── Gom lỗi merge CSV (một dòng log / video thay vì lặp từng segment) ───────
+
+MERGE_ISSUE_SAMPLE_CAP = 3
+
+
+@dataclass
+class MergeIssueGroup:
+    """Gom nhiều dòng CSV cùng một lỗi để in báo cáo ngắn gọn."""
+
+    count: int = 0
+    samples: list[str] = field(default_factory=list)
+
+    def record(self, sample: str, *, max_samples: int = MERGE_ISSUE_SAMPLE_CAP) -> None:
+        self.count += 1
+        if len(self.samples) < max_samples:
+            self.samples.append(sample)
+
+
+def merge_issue_track(
+    groups: dict[str, MergeIssueGroup],
+    key: str,
+    sample: str,
+    *,
+    max_samples: int = MERGE_ISSUE_SAMPLE_CAP,
+) -> None:
+    if key not in groups:
+        groups[key] = MergeIssueGroup()
+    groups[key].record(sample, max_samples=max_samples)
+
+
+def merge_issue_total(groups: dict[str, MergeIssueGroup]) -> int:
+    return sum(g.count for g in groups.values())
+
+
+def _format_sample_tail(g: MergeIssueGroup) -> str:
+    tail = ", ".join(g.samples)
+    more = g.count - len(g.samples)
+    if more > 0:
+        tail = f"{tail} (+{more} more)" if tail else f"+{more} more"
+    return tail or "—"
+
+
+def format_missing_json_report(by_video: dict[str, MergeIssueGroup]) -> list[str]:
+    lines: list[str] = []
+    for video in sorted(by_video.keys()):
+        g = by_video[video]
+        lines.append(
+            f"  {video}  —  {g.count} row(s), missing {video}.json  —  {_format_sample_tail(g)}"
+        )
+    return lines
+
+
+def format_unparseable_report(by_key: dict[str, MergeIssueGroup]) -> list[str]:
+    lines: list[str] = []
+    for path in sorted(by_key.keys()):
+        g = by_key[path]
+        if g.count <= 1:
+            lines.append(f"  (unparseable Audio_path) {path}")
+        else:
+            lines.append(f"  (unparseable Audio_path) {path}  —  {g.count} row(s)")
+    return lines
+
+
+def format_missing_key_report(by_video: dict[str, MergeIssueGroup]) -> list[str]:
+    lines: list[str] = []
+    for video in sorted(by_video.keys()):
+        g = by_video[video]
+        lines.append(
+            f"  {video}  —  {g.count} row(s), segment not in JSON  —  {_format_sample_tail(g)}"
+        )
+    return lines
 
 
 def main() -> None:
@@ -195,8 +275,9 @@ def main() -> None:
     )
 
     filled = skipped = 0
-    missing_json_rows: list[str] = []
-    missing_key_rows: list[str] = []
+    missing_json_by_video: dict[str, MergeIssueGroup] = {}
+    unparseable_paths: dict[str, MergeIssueGroup] = {}
+    missing_key_by_video: dict[str, MergeIssueGroup] = {}
 
     for row in rows:
         if row.get(EN_COL, "").strip():
@@ -206,14 +287,18 @@ def main() -> None:
         audio_path = row[AUDIO_PATH_COL]
         video_name, seg_id = parse_audio_stem(audio_path)
         if video_name is None:
-            missing_json_rows.append(f"  (unparseable) {audio_path}")
+            merge_issue_track(unparseable_paths, audio_path, audio_path)
             continue
 
         video_trans = translations.get(video_name)
         if video_trans is None:
             video_trans = translations_by_canonical.get(canonical_video_name(video_name))
         if video_trans is None:
-            missing_json_rows.append(f"  no JSON for video '{video_name}'  <- {Path(audio_path).name}")
+            merge_issue_track(
+                missing_json_by_video,
+                video_name,
+                Path(audio_path).name,
+            )
             continue
 
         translation = video_trans.get(seg_id, "")
@@ -221,8 +306,10 @@ def main() -> None:
             row[EN_COL] = translation
             filled += 1
         else:
-            missing_key_rows.append(
-                f"  key '{seg_id}' not in {video_name}.json  <- {Path(audio_path).name}"
+            merge_issue_track(
+                missing_key_by_video,
+                video_name,
+                f"seg {seg_id} ← {Path(audio_path).name}",
             )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -231,21 +318,30 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(rows)
 
+    n_missing_json = merge_issue_total(missing_json_by_video) + merge_issue_total(
+        unparseable_paths
+    )
+    n_missing_key = merge_issue_total(missing_key_by_video)
+
     total = len(rows)
     print(f"\nResults ({total} rows):")
     print(f"  Filled          : {filled}")
     print(f"  Already present : {skipped}")
-    print(f"  Missing JSON    : {len(missing_json_rows)}")
-    print(f"  Missing key     : {len(missing_key_rows)}")
+    print(f"  Missing JSON    : {n_missing_json}")
+    print(f"  Missing key     : {n_missing_key}")
     print(f"  Count mismatch  : {len(count_mismatch_rows)}")
 
-    if missing_json_rows:
+    if missing_json_by_video or unparseable_paths:
         print("\n[Missing JSON]")
-        print("\n".join(missing_json_rows))
+        miss_lines = [
+            *format_unparseable_report(unparseable_paths),
+            *format_missing_json_report(missing_json_by_video),
+        ]
+        print("\n".join(miss_lines))
 
-    if missing_key_rows:
+    if missing_key_by_video:
         print("\n[Missing key in JSON]")
-        print("\n".join(missing_key_rows))
+        print("\n".join(format_missing_key_report(missing_key_by_video)))
 
     if count_mismatch_rows:
         print("\n[CSV rows != JSON keys]")

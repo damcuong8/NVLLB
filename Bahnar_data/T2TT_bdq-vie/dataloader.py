@@ -176,6 +176,9 @@ class DynamicSFTTrainer(SFTTrainer):
         max_tokens_per_batch: int = 20480,
         mode: str = "random",
         batch_size_multiple: int = 8,
+        dataloader_num_workers: int = 8,
+        dataloader_prefetch_factor: int = 4,
+        dataloader_pin_memory: bool = True,
         *args,
         **kwargs,
     ):
@@ -185,6 +188,9 @@ class DynamicSFTTrainer(SFTTrainer):
             f"mode phải là một trong {DynamicBatchSampler.MODES}, nhận: {mode!r}"
         self.mode = mode
         self.batch_size_multiple = batch_size_multiple
+        self.dataloader_num_workers = dataloader_num_workers
+        self.dataloader_prefetch_factor = dataloader_prefetch_factor
+        self.dataloader_pin_memory = dataloader_pin_memory
 
     def get_train_dataloader(self) -> DataLoader:
         if self.train_dataset is None:
@@ -221,10 +227,20 @@ class DynamicSFTTrainer(SFTTrainer):
             distributed=distributed,
         )
 
+        num_workers = self.dataloader_num_workers
+        pin_memory = self.dataloader_pin_memory
+        prefetch_factor = self.dataloader_prefetch_factor
+
+        dataloader_kwargs = {
+            "batch_sampler": batch_sampler,
+            "collate_fn": self.data_collator,
+            "num_workers": num_workers,
+            "pin_memory": pin_memory,
+        }
+        if prefetch_factor is not None and num_workers > 0:
+            dataloader_kwargs["prefetch_factor"] = prefetch_factor
+
         return DataLoader(
             self.train_dataset,
-            batch_sampler=batch_sampler,
-            collate_fn=self.data_collator,
-            num_workers=self.args.dataloader_num_workers,
-            pin_memory=True,
+            **dataloader_kwargs,
         )

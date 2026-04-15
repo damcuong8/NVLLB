@@ -6,8 +6,6 @@ Uses CurriculumTrainer from trainer.py
 
 import os
 import logging
-import random
-import numpy as np
 import torch
 from torch.utils.data import DataLoader
 import argparse
@@ -26,94 +24,26 @@ from optimizer_utils import create_optimizer, add_new_param_groups_to_optimizer
 from scheduler_utils import create_cosine_scheduler, get_current_lr_multiplier
 from training_stages import setup_stage_a, setup_stage_b, setup_stage_c
 from checkpoint_utils import save_checkpoint, resume_training_state, load_checkpoint
-from train_utils import find_latest_checkpoint
+from train_utils import (
+    find_latest_checkpoint,
+    load_env_file,
+    setup_logging,
+    set_seed,
+    init_wandb_if_enabled,
+    finish_wandb_if_enabled,
+)
 from trainer import CurriculumTrainer
 from transformers import (
     SeamlessM4TFeatureExtractor,
     AutoProcessor,
 )
 
-import wandb
 import yaml
-
-
-def load_env_file(env_path: str = "./key.env"):
-    """
-    Load environment variables from a .env file
-    
-    Args:
-        env_path: Path to the .env file
-    
-    Returns:
-        dict: Dictionary of environment variables
-    """
-    env_vars = {}
-    if os.path.exists(env_path):
-        with open(env_path, 'r') as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith('#'):
-                    key, value = line.split('=', 1)
-                    env_vars[key] = value.strip('"')
-                    os.environ[key] = value.strip('"')
-        logger.info(f"Loaded environment variables from {env_path}")
-    else:
-        logger.warning(f"Environment file not found: {env_path}")
-    return env_vars
-
-
-# Setup logging
-def setup_logging(output_dir: str = "./output"):
-    """
-    Setup logging to both console and file.
-    
-    Args:
-        output_dir: Directory to save log file
-    """
-    # Create output directory if it doesn't exist
-    os.makedirs(output_dir, exist_ok=True)
-    log_file = os.path.join(output_dir, "training.log")
-    
-    # Configure root logger
-    root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
-    
-    # Remove existing handlers to avoid duplicates
-    root_logger.handlers = []
-    
-    # Console handler
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
-    console_formatter = logging.Formatter(
-        "%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-        datefmt="%m/%d/%Y %H:%M:%S"
-    )
-    console_handler.setFormatter(console_formatter)
-    root_logger.addHandler(console_handler)
-    
-    # File handler
-    file_handler = logging.FileHandler(log_file, mode='a', encoding='utf-8')
-    file_handler.setLevel(logging.INFO)
-    file_formatter = logging.Formatter(
-        "%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-        datefmt="%m/%d/%Y %H:%M:%S"
-    )
-    file_handler.setFormatter(file_formatter)
-    root_logger.addHandler(file_handler)
-    logger.info(f"Logging to file: {log_file}")
-    
-    return root_logger
 
 logger = logging.getLogger(__name__)
 
-
-def set_seed(seed: int):
-    """Set random seed for reproducibility"""
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
-    logger.info(f"Random seed set to {seed}")
+# Mitigate CUDA memory fragmentation unless user already set it externally.
+os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 
 
 def main(config: TrainingConfig | None = None):
@@ -131,22 +61,9 @@ def main(config: TrainingConfig | None = None):
     # Load environment variables (including WANDB_API_KEY and HF_TOKEN)
     env_path = os.path.join(os.path.dirname(__file__), "key.env")
     load_env_file(env_path)
-    
-    # Initialize wandb
-    if config.use_wandb:
-        wandb_api_key = os.getenv("WANDB_API_KEY")
-        if wandb_api_key:
-            logger.info("WANDB_API_KEY found in environment - wandb will authenticate automatically")
-        else:
-            logger.warning("WANDB_API_KEY not found in environment variables")
-        
-        wandb.init(
-            project=config.wandb_project,
-            name=config.wandb_run_name,
-            config=vars(config),
-        )
-        logger.info(f"Initialized wandb project: {config.wandb_project}")
-    
+
+    init_wandb_if_enabled(config)
+
     # Create output directory
     os.makedirs(config.output_dir, exist_ok=True)
     
@@ -194,13 +111,13 @@ def main(config: TrainingConfig | None = None):
     if teacher_model is not None:
         teacher_model = teacher_model.to("cuda")
         teacher_model.eval()
-        if config.use_torch_compile:
+        if config.use_torch_compile_teacher:
             teacher_model = torch.compile(
                 teacher_model,
-                mode="default",
-                dynamic=True,
-                backend="inductor",
-                fullgraph=False,
+                mode=config.torch_compile_mode_teacher,
+                dynamic=config.torch_compile_dynamic_teacher,
+                backend=config.torch_compile_backend_teacher,
+                fullgraph=config.torch_compile_fullgraph_teacher,
             )
     
     # DEBUG: verification of config values after model loading
@@ -294,9 +211,9 @@ def main(config: TrainingConfig | None = None):
         batch_size=config.per_device_train_batch_size,
         shuffle=True,
         collate_fn=data_collator,
-        num_workers=os.cpu_count() or 4,
+        num_workers=os.cpu_count() or 8,
         pin_memory=True,
-        prefetch_factor=os.cpu_count() or 4,
+        prefetch_factor=os.cpu_count() or 8,
         drop_last=True,
     )
     
@@ -535,8 +452,7 @@ def main(config: TrainingConfig | None = None):
         global_step = trainer.global_step
     
     # Cleanup
-    if config.use_wandb:
-        wandb.finish()
+    finish_wandb_if_enabled(config)
     
     logger.info("Training completed!")
 

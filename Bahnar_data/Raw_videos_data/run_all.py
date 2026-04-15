@@ -32,7 +32,7 @@ CRAWL_MATCHED_FILE = str(STATE_CRAWL_VIDEOS_DIR / "existing_videos.json")
 CRAWL_NEW_VIDEOS_FILE = str(STATE_CRAWL_VIDEOS_DIR / "new_videos.json")
 CRAWL_MAX_PAGES = 4
 # True: bỏ qua crawl, process trực tiếp từ CRAWL_NEW_VIDEOS_FILE
-SKIP_CRAWL = True
+SKIP_CRAWL = False
 
 
 # ==================== CONFIG PROCESS ====================

@@ -46,13 +46,13 @@ TRANSLATE_SYSTEM_PROMPT = (
     "You are a translator. Translate each Vietnamese sentence below into English.\n"
     "Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).\n"
     "Input format: one line per sentence: <id>: <Vietnamese text>\n"
-    "Output: a single JSON object only. Keys are the ids as strings (e.g. \"0\", \"1\"). Values are the English translations.\n"
+    "Output: a single JSON array only. Each item is an object with keys \"id\" and \"translation\".\n"
     "Example output:\n"
-    "{\n"
-    "    \"0\": \"Hello.\",\n"
-    "    \"1\": \"Good morning.\"\n"
-    "}\n"
-    "Do not output anything except the JSON object (no markdown, no explanation).\n"
+    "[\n"
+    "    {\"id\": \"0\", \"translation\": \"Hello.\"},\n"
+    "    {\"id\": \"1\", \"translation\": \"Good morning.\"}\n"
+    "]\n"
+    "Do not output anything except the JSON array (no markdown, no explanation).\n"
     "\n"
     "---\n"
 )
@@ -61,7 +61,7 @@ TRANSLATE_SYSTEM_PROMPT = (
 def build_paths(base_dir: Path, date_tag: str) -> Dict[str, Path]:
     return {
         "json_dir": base_dir / "Align_result_json" / "Master_results" / f"align_{date_tag}",
-        "csv_dir": base_dir / "VAD_ASR_results" / "Master" / f"vad_asr_output_{date_tag}",
+        "csv_dir": base_dir / "VAD_ASR_results" / "Master" / date_tag,
         "audio_root": base_dir / "Raw_videos_data" / f"bahnar_processed_{date_tag}",
         "output_segments_dir": base_dir / "final_dataset" / f"audio_segments_{date_tag}",
         "output_csv": base_dir / "final_dataset" / "manifest_csv" / f"train_{date_tag}.csv",
@@ -73,8 +73,8 @@ def build_paths(base_dir: Path, date_tag: str) -> Dict[str, Path]:
 # ===================== Step 1: backfill_master =====================
 def load_csv_df(base: str, csv_dir: Path) -> Optional[pd.DataFrame]:
     candidates = [
-        csv_dir / f"{base}_vad_asr.csv",
-        csv_dir / f"{base.lower()}_vad_asr.csv",
+        csv_dir / f"{base}.csv",
+        csv_dir / f"{base.lower()}.csv",
     ]
     for path in candidates:
         if path.exists():
@@ -163,7 +163,7 @@ def backfill_one(json_path: Path, csv_dir: Path) -> None:
         matched_rows += 1
 
     if matched_rows > 0:
-        out_candidates = [csv_dir / f"{base}_vad_asr.csv", csv_dir / f"{base.lower()}_vad_asr.csv"]
+        out_candidates = [csv_dir / f"{base}.csv", csv_dir / f"{base.lower()}.csv"]
         out_path = next((p for p in out_candidates if p.exists()), None)
         if out_path is None:
             print(f"[INTERNAL] mất path CSV cho base={base}")
@@ -173,8 +173,6 @@ def backfill_one(json_path: Path, csv_dir: Path) -> None:
         except Exception as e:
             print(f"[ERROR] ghi CSV {out_path.name}: {e}")
             return
-
-    print(f"[DONE] {name}: {matched_rows} / {total_rows} dòng được ghi đè Translation")
 
     if empty_items:
         log_path = csv_dir / "missing_vietnamese_translation.log"
@@ -341,11 +339,7 @@ def load_and_normalize_csv(path: Path) -> Optional[pd.DataFrame]:
 
 
 def extract_video_name(csv_path: Path) -> str:
-    name = csv_path.stem
-    suffix = "_vad_asr"
-    if name.endswith(suffix):
-        return name[: -len(suffix)]
-    return name
+    return csv_path.stem
 
 
 def run_step2_build_dataset(csv_dir: Path, audio_root: Path, output_segments_dir: Path, output_csv: Path) -> None:
@@ -360,9 +354,9 @@ def run_step2_build_dataset(csv_dir: Path, audio_root: Path, output_segments_dir
     stem_to_path = find_all_audio_files(audio_root)
     print(f"  Found {len(stem_to_path)} unique audio stems")
 
-    csv_files = sorted(csv_dir.glob("*_vad_asr.csv"))
+    csv_files = sorted(csv_dir.glob("*.csv"))
     if not csv_files:
-        raise FileNotFoundError(f"Không có *_vad_asr.csv trong {csv_dir}")
+        raise FileNotFoundError(f"Không có file .csv trong {csv_dir}")
 
     all_rows = []
     total_dropped_last = 0
@@ -464,21 +458,21 @@ def _parse_video_and_id(audio_path: str) -> Optional[Tuple[str, int]]:
     return (video_name, seg_id)
 
 
-def _sanitize_raw_label(label: str) -> str:
-    return re.sub(r"[\s\[\]:]+", "_", label).strip("_") or "unknown"
+def _normalize_video_name_for_translation(video_name: str) -> str:
+    """Bỏ hậu tố chunk _{start}_{end} ở cuối tên video khi đặt tên prompt/json."""
+    return re.sub(r"_\d+_\d+$", "", video_name)
 
 
 def build_prompt(batch: List[Tuple[int, str]]) -> str:
     body_lines = [f"{seg_id}: {(viet or '').strip().replace(chr(10), ' ')}" for seg_id, viet in batch]
-    return TRANSLATE_SYSTEM_PROMPT + "\n".join(body_lines) + "\n---\nOutput (only the JSON object, nothing else):"
+    return TRANSLATE_SYSTEM_PROMPT + "\n".join(body_lines) + "\n---\nOutput (only the JSON array, nothing else):"
 
 
 def write_empty_json_stubs_for_videos(by_video: Dict[str, List[Tuple[int, int, str]]], json_dir: Path) -> int:
     json_dir.mkdir(parents=True, exist_ok=True)
     count = 0
     for video_name in sorted(by_video.keys()):
-        safe = _sanitize_raw_label(video_name)
-        json_path = json_dir / f"{safe}.json"
+        json_path = json_dir / f"{video_name}.json"
         with open(json_path, "w", encoding="utf-8") as f:
             f.write("{}\n")
         count += 1
@@ -507,7 +501,8 @@ def run_step3_generate_prompts(input_csv: Path, prompts_dir: Path, json_stubs_di
             by_video.setdefault(f"_row_{i}", []).append((i, i, row.get(COL_VI) or ""))
             continue
         video_name, seg_id = parsed
-        by_video.setdefault(video_name, []).append((i, seg_id, row.get(COL_VI) or ""))
+        normalized_video_name = _normalize_video_name_for_translation(video_name)
+        by_video.setdefault(normalized_video_name, []).append((i, seg_id, row.get(COL_VI) or ""))
 
     prompts_dir.mkdir(parents=True, exist_ok=True)
     json_stub_count = write_empty_json_stubs_for_videos(by_video, json_stubs_dir)
@@ -516,19 +511,15 @@ def run_step3_generate_prompts(input_csv: Path, prompts_dir: Path, json_stubs_di
     file_count = 0
     for video_name, items in sorted(by_video.items()):
         items_sorted = sorted(items, key=lambda x: x[1])
-        for chunk_start in range(0, len(items_sorted), CHUNK_SIZE):
-            chunk = items_sorted[chunk_start : chunk_start + CHUNK_SIZE]
-            batch_for_prompt = [(seg_id, viet) for _, seg_id, viet in chunk]
-            prompt = build_prompt(batch_for_prompt)
+        batch_for_prompt = [(seg_id, viet) for _, seg_id, viet in items_sorted]
+        prompt = build_prompt(batch_for_prompt)
 
-            label = f"{video_name}[{chunk_start}:{chunk_start + len(chunk)}]"
-            safe_label = _sanitize_raw_label(label)
-            txt_path = prompts_dir / f"{safe_label}.txt"
-            with open(txt_path, "w", encoding="utf-8") as f:
-                f.write(prompt)
+        txt_path = prompts_dir / f"{video_name}.txt"
+        with open(txt_path, "w", encoding="utf-8") as f:
+            f.write(prompt)
 
-            file_count += 1
-            print(f"Wrote prompt: {txt_path.name}")
+        file_count += 1
+        print(f"Wrote prompt: {txt_path.name}")
 
     print(f"Done. Wrote {file_count} prompt txt files to {prompts_dir}")
 

@@ -156,10 +156,11 @@ class BidirectionalDataset(Dataset):
 
 
 class QwenChatCollator:
-    def __init__(self, tokenizer, pad_to_multiple_of: int = 8, max_seq_length=None):
+    def __init__(self, tokenizer, pad_to_multiple_of: int = 8, max_seq_length=None, kd_enabled: bool = False):
         self.tokenizer = tokenizer
         self.pad_to_multiple_of = pad_to_multiple_of
         self.max_seq_length = max_seq_length
+        self.kd_enabled = kd_enabled
 
     def __call__(self, batch):
         # Student Padding
@@ -206,8 +207,8 @@ class QwenChatCollator:
             batch_out["teacher_input_ids"] = teacher_padded["input_ids"]
             batch_out["teacher_attention_mask"] = teacher_padded["attention_mask"]
         else:
-            # DEBUG: Log khi không có teacher_input_ids trong batch
-            if not hasattr(self, '_warned_no_teacher'):
+            # Chỉ cảnh báo khi KD bật mà batch không có teacher_input_ids
+            if self.kd_enabled and not hasattr(self, '_warned_no_teacher'):
                 self._warned_no_teacher = True
                 print("[Collator] ⚠️  Không có teacher_input_ids trong batch! Kiểm tra Dataset kd_enabled.")
 

@@ -6,7 +6,7 @@ Script xử lý file audio (m4a, wav, flac, mp3, ogg, ...) từ thư mục đầ
 1. Chạy VAD (Voice Activity Detection) với Silero VAD
 2. Chia segments theo silence
 3. Chạy ASR (Automatic Speech Recognition) với omnilingual_asr
-4. Xuất ra file CSV với transcript
+4. Xuất ra file CSV với transcript (`{stem_audio}.csv` trong output_dir; không hậu tố `_vad_asr` — phân biệt giai đoạn bằng thư mục).
 
 Tiến trình (resume/retry):
 - Trong output_dir có file vad_asr_progress.json lưu danh sách completed và failed.
@@ -56,6 +56,7 @@ TRIM_OFFSET_S = 0
 # Split Config
 MAX_DURATION = 38.0  # seconds
 MIN_DURATION = 2.0   # seconds
+MAX_SILENCE = 2.0    # seconds — chia tiếp nếu silence giữa các speech segments > ngưỡng này
 # Pad mỗi bên trước khi cắt segment (VAD có thể cắt sát)
 DEFAULT_SEGMENT_PAD_S = 0.032  # seconds, mỗi bên (đầu/cuối)
 
@@ -146,17 +147,23 @@ def split_by_silences_in_samples(
     video_duration: float,
     sample_rate: int,
     max_duration: float = MAX_DURATION,
-    min_duration: float = MIN_DURATION
+    min_duration: float = MIN_DURATION,
+    max_silence: float = MAX_SILENCE,
 ) -> Tuple[List[Tuple[int, int]], List[Dict]]:
     """
     Chia video thành các phần bằng chiến lược chia để trị,
     với tất cả các tính toán nội bộ được thực hiện bằng đơn vị sample.
+
+    Ngoài điều kiện max_duration, nếu region nằm trong ngưỡng
+    [min_duration, max_duration] nhưng chứa silence > max_silence
+    thì vẫn tiếp tục chia.
     """
     if not speech_segments:
         return [], []
 
     max_duration_samples = int(max_duration * sample_rate)
     min_duration_samples = int(min_duration * sample_rate)
+    max_silence_samples = int(max_silence * sample_rate)
     
     speech_segments_samples = [
         (int(segment["start"]), int(segment["end"]))
@@ -165,61 +172,83 @@ def split_by_silences_in_samples(
 
     silence_stats: List[Dict] = []
 
-    def _recursive_split(start_idx: int, end_idx: int) -> List[Tuple[int, int]]:
-        current_start_sample = speech_segments_samples[start_idx][0]
-        current_end_sample = speech_segments_samples[end_idx][1]
-        current_duration_samples = current_end_sample - current_start_sample
-
-        if current_duration_samples <= max_duration_samples:
-            silences_in_region = []
-            for i in range(start_idx, end_idx):
-                silence_start_seconds = speech_segments_samples[i][1] / sample_rate
-                silence_end_seconds = speech_segments_samples[i+1][0] / sample_rate
-                duration_in_seconds = silence_end_seconds - silence_start_seconds
-                sil = {
-                    "start_seconds": silence_start_seconds,
-                    "end_seconds": silence_end_seconds,
-                    "duration_seconds": duration_in_seconds,
-                }
-                silences_in_region.append(sil)
-
-            durations_seconds = [s["duration_seconds"] for s in silences_in_region]
-            num_silences = len(durations_seconds)
-            total_silence_seconds = sum(durations_seconds) if num_silences > 0 else 0.0
-            max_silence_seconds = max(durations_seconds) if num_silences > 0 else None
-            min_silence_seconds = min(durations_seconds) if num_silences > 0 else None
-            mean_silence_seconds = statistics.mean(durations_seconds) if num_silences > 0 else None
-            median_silence_seconds = statistics.median(durations_seconds) if num_silences > 0 else None
-
-            region_summary = {
-                "region_start_seconds": current_start_sample / sample_rate,
-                "region_end_seconds": current_end_sample / sample_rate,
-                "region_duration_seconds": current_duration_samples / sample_rate,
-                "num_silences": num_silences,
-                "total_silence_seconds": total_silence_seconds,
-                "max_silence_seconds": max_silence_seconds,
-                "min_silence_seconds": min_silence_seconds,
-                "mean_silence_seconds": mean_silence_seconds,
-                "median_silence_seconds": median_silence_seconds,
-                "silences": silences_in_region
-            }
-
-            silence_stats.append(region_summary)
-            return [(current_start_sample, current_end_sample)]
-
-        silences = []
+    def _collect_silences(start_idx: int, end_idx: int) -> List[Dict]:
+        """Thu thập tất cả silence gaps giữa các speech segments trong [start_idx, end_idx]."""
+        sils = []
         for i in range(start_idx, end_idx):
             silence_start_sample = speech_segments_samples[i][1]
             silence_end_sample = speech_segments_samples[i+1][0]
             duration_in_samples = silence_end_sample - silence_start_sample
             if duration_in_samples > 0:
-                silences.append({
+                sils.append({
                     "duration": duration_in_samples,
                     "split_idx": i,
                     "midpoint": (silence_start_sample + silence_end_sample) / 2.0
                 })
-        
+        return sils
+
+    def _needs_split(start_idx: int, end_idx: int, silences: List[Dict]) -> bool:
+        """Kiểm tra xem region có cần chia tiếp không (vượt max_duration HOẶC có silence > max_silence)."""
+        current_start_sample = speech_segments_samples[start_idx][0]
+        current_end_sample = speech_segments_samples[end_idx][1]
+        if current_end_sample - current_start_sample > max_duration_samples:
+            return True
+        for s in silences:
+            if s["duration"] > max_silence_samples:
+                return True
+        return False
+
+    def _record_region_stats(start_idx: int, end_idx: int) -> None:
+        """Ghi silence stats cho một region leaf (không chia thêm)."""
+        current_start_sample = speech_segments_samples[start_idx][0]
+        current_end_sample = speech_segments_samples[end_idx][1]
+        current_duration_samples = current_end_sample - current_start_sample
+
+        silences_in_region = []
+        for i in range(start_idx, end_idx):
+            silence_start_seconds = speech_segments_samples[i][1] / sample_rate
+            silence_end_seconds = speech_segments_samples[i+1][0] / sample_rate
+            duration_in_seconds = silence_end_seconds - silence_start_seconds
+            sil = {
+                "start_seconds": silence_start_seconds,
+                "end_seconds": silence_end_seconds,
+                "duration_seconds": duration_in_seconds,
+            }
+            silences_in_region.append(sil)
+
+        durations_seconds = [s["duration_seconds"] for s in silences_in_region]
+        num_silences = len(durations_seconds)
+        total_silence_seconds = sum(durations_seconds) if num_silences > 0 else 0.0
+        max_sil_s = max(durations_seconds) if num_silences > 0 else None
+        min_sil_s = min(durations_seconds) if num_silences > 0 else None
+        mean_sil_s = statistics.mean(durations_seconds) if num_silences > 0 else None
+        median_sil_s = statistics.median(durations_seconds) if num_silences > 0 else None
+
+        silence_stats.append({
+            "region_start_seconds": current_start_sample / sample_rate,
+            "region_end_seconds": current_end_sample / sample_rate,
+            "region_duration_seconds": current_duration_samples / sample_rate,
+            "num_silences": num_silences,
+            "total_silence_seconds": total_silence_seconds,
+            "max_silence_seconds": max_sil_s,
+            "min_silence_seconds": min_sil_s,
+            "mean_silence_seconds": mean_sil_s,
+            "median_silence_seconds": median_sil_s,
+            "silences": silences_in_region,
+        })
+
+    def _recursive_split(start_idx: int, end_idx: int) -> List[Tuple[int, int]]:
+        current_start_sample = speech_segments_samples[start_idx][0]
+        current_end_sample = speech_segments_samples[end_idx][1]
+
+        silences = _collect_silences(start_idx, end_idx)
+
+        if not _needs_split(start_idx, end_idx, silences):
+            _record_region_stats(start_idx, end_idx)
+            return [(current_start_sample, current_end_sample)]
+
         if not silences:
+            _record_region_stats(start_idx, end_idx)
             return [(current_start_sample, current_end_sample)]
 
         interval_midpoint = (current_start_sample + current_end_sample) / 2.0
@@ -238,6 +267,7 @@ def split_by_silences_in_samples(
                 right_parts = _recursive_split(split_idx + 1, end_idx)
                 return left_parts + right_parts
 
+        _record_region_stats(start_idx, end_idx)
         return [(current_start_sample, current_end_sample)]
 
     final_parts_samples = _recursive_split(0, len(speech_segments_samples) - 1)
@@ -252,6 +282,7 @@ def process_vad_for_file(
     trim_offset_s: float = TRIM_OFFSET_S,
     max_duration: float = MAX_DURATION,
     min_duration: float = MIN_DURATION,
+    max_silence: float = MAX_SILENCE,
 ):
     """
     Chạy VAD cho một file audio và trả về DataFrame với các segments.
@@ -302,6 +333,7 @@ def process_vad_for_file(
         sample_rate=sr,
         max_duration=max_duration,
         min_duration=min_duration,
+        max_silence=max_silence,
     )
 
     if not final_parts_samples:
@@ -445,10 +477,10 @@ def run_asr_for_segments(df: pd.DataFrame, audio_path: str, asr_pipeline, batch_
 def get_output_csv_path(input_filepath: str, output_dir: str) -> str:
     """
     Tạo đường dẫn file CSV output từ tên file input.
-    Ví dụ: video_001.m4a -> video_001_vad_asr.csv
+    Ví dụ: video_001.m4a -> video_001.csv
     """
     basename = Path(input_filepath).stem  # Lấy tên file không có extension
-    output_filename = f"{basename}_vad_asr.csv"
+    output_filename = f"{basename}.csv"
     return os.path.join(output_dir, output_filename)
 
 
@@ -528,6 +560,7 @@ def run_pipeline(
     batch_size: int = BATCH_SIZE,
     max_duration: float = MAX_DURATION,
     min_duration: float = MIN_DURATION,
+    max_silence: float = MAX_SILENCE,
     segment_pad_s: float = DEFAULT_SEGMENT_PAD_S,
     device: str = None,
     cache_dir: str = None,
@@ -624,6 +657,7 @@ def run_pipeline(
                     trim_offset_s=TRIM_OFFSET_S,
                     max_duration=max_duration,
                     min_duration=min_duration,
+                    max_silence=max_silence,
                 )
 
                 if df_vad is None or len(df_vad) == 0:
@@ -735,6 +769,8 @@ Examples:
                         help=f"Max duration mỗi segment (seconds) (default: {MAX_DURATION})")
     parser.add_argument("--min_duration", type=float, default=MIN_DURATION,
                         help=f"Min duration mỗi segment (seconds) (default: {MIN_DURATION})")
+    parser.add_argument("--max_silence", type=float, default=MAX_SILENCE,
+                        help=f"Max silence giữa speech segments — chia tiếp nếu vượt ngưỡng (seconds) (default: {MAX_SILENCE})")
     parser.add_argument("--segment_pad_s", type=float, default=DEFAULT_SEGMENT_PAD_S,
                         help=f"Pad mỗi bên (đầu/cuối) trước khi cắt segment, giây (default: {DEFAULT_SEGMENT_PAD_S})")
     parser.add_argument("--device", type=str, default=None,
@@ -749,6 +785,7 @@ Examples:
         batch_size=args.batch_size,
         max_duration=args.max_duration,
         min_duration=args.min_duration,
+        max_silence=args.max_silence,
         segment_pad_s=args.segment_pad_s,
         device=args.device,
         cache_dir=args.cache_dir,

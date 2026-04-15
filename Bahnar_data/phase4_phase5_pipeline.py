@@ -1,17 +1,55 @@
 #!/usr/bin/env python3
 """
-Pipeline Phase 4 + Phase 5:
-    1) Fine-tune T2TT model (train.py)
-    2) Inference lại toàn bộ Master CSV (translate_transcript.run_translate)
-    3) Tạo prompt alignment vòng 2 (generate_prompts_final_align.py với type=Master)
+Hướng dẫn chạy (Phase 4 + Phase 5)
+==================================
 
-Usage:
+Chạy từ thư mục ``Bahnar_data`` (cùng cấp với file này), với môi trường Python đã cài
+đủ dependency cho ``T2TT_bdq-vie`` (train/inference) và các script liên quan.
+
+Pipeline thực hiện lần lượt:
+    1. Fine-tune mô hình T2TT (``T2TT_bdq-vie/train.py``).
+    2. Dịch lại toàn bộ CSV trong thư mục Master (``T2TT_bdq-vie/translate_transcript.py``).
+    3. QA bản dịch (``translation_qa.py``) — lỗi QA không dừng pipeline.
+    4. Sinh prompt alignment vòng 2 (``generate_prompts_final_align.py``, ``--type-prompt Master``).
+
+Đường dẫn mặc định (theo ``--date-tag``, mặc định ``yt_vtv5_playlist_200``):
+    - Master CSV: ``VAD_ASR_results/Master/vad_asr_output_<date-tag>/``
+    - OCR:        ``OCR_results/OCR_Vie_txt_<date-tag>/``
+    - Prompt:     ``Prompts_Master/prompts_output_<date-tag>/``
+    - JSON align: ``Align_result_json/Master_results/align_<date-tag>/``
+    - Config:     ``T2TT_bdq-vie/config.json``
+
+Ví dụ
+-----
+
+Chạy đủ bước (train + inference + prompts), dùng mặc định::
+
+    cd /path/to/Bahnar_data
     python phase4_phase5_pipeline.py
 
-    python phase4_phase5_pipeline.py \
-        --config /path/to/config.json \
-        --master-dir /path/to/VAD_ASR_results/Master/vad_asr_output_22_03_2026 \
+Chỉ đổi mã ngày (tự dựng các đường dẫn trên)::
+
+    python phase4_phase5_pipeline.py --date-tag 22_03_2026
+
+Bỏ qua fine-tune, dùng checkpoint mới nhất trong ``training.output_dir`` của config::
+
+    python phase4_phase5_pipeline.py --skip-train
+
+Chỉ định checkpoint và thư mục Master rõ ràng::
+
+    python phase4_phase5_pipeline.py \\
+        --skip-train \\
+        --checkpoint-dir /path/to/checkpoint-12345 \\
+        --master-dir /path/to/VAD_ASR_results/Master/vad_asr_output_22_03_2026 \\
         --date-tag 22_03_2026
+
+Config train khác mặc định::
+
+    python phase4_phase5_pipeline.py --config /path/to/config.json
+
+Xem đầy đủ tham số::
+
+    python phase4_phase5_pipeline.py -h
 """
 
 import argparse
@@ -24,14 +62,17 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 T2TT_DIR = BASE_DIR / "T2TT_bdq-vie"
 DEFAULT_CONFIG = str(T2TT_DIR / "config.json")
-DEFAULT_DATE_TAG = "yt_vtv5_14_03_2026"
-DEFAULT_MASTER_DIR = str(BASE_DIR / f"VAD_ASR_results/Master/vad_asr_output_{DEFAULT_DATE_TAG}")
+DEFAULT_DATE_TAG = "08_04_2026"
+DEFAULT_MASTER_DIR = str(BASE_DIR / f"VAD_ASR_results/Master/{DEFAULT_DATE_TAG}")
 DEFAULT_OCR_DIR = str(BASE_DIR / f"OCR_results/OCR_Vie_txt_{DEFAULT_DATE_TAG}")
-DEFAULT_PROMPT_OUTPUT_DIR = str(BASE_DIR / f"Prompts_Master/prompts_output_{DEFAULT_DATE_TAG}")
+DEFAULT_PROMPT_OUTPUT_DIR = str(BASE_DIR / f"Prompts_Master/{DEFAULT_DATE_TAG}")
 DEFAULT_SRC_COLUMN = "transcript"
 DEFAULT_BATCH_SIZE = 16
-DEFAULT_MAX_SEQ_LENGTH = 32768
+DEFAULT_MAX_NEW_TOKENS = 512
 DEFAULT_MODEL_CACHE_DIR = str(BASE_DIR / "T2TT_bdq-vie/model_cache")
+# None → tự chọn checkpoint mới nhất trong training.output_dir của config.
+DEFAULT_CHECKPOINT_DIR: str | None = None
+CHECKPOINT_DIR_GLOB = "checkpoint-*"
 
 
 def run_command(command: list[str], cwd: str, check: bool = True) -> None:
@@ -60,7 +101,7 @@ def find_latest_checkpoint(output_dir: Path) -> Path:
     # Chọn theo thời gian sửa folder (mtime) để phản ánh checkpoint "mới nhất" thực sự.
     # (Trong thực tế có thể có step lớn hơn nhưng được copy/restore sau đó.)
     candidates: list[tuple[float, Path]] = []
-    for p in output_dir.glob("checkpoint-*"):
+    for p in output_dir.glob(CHECKPOINT_DIR_GLOB):
         if not p.is_dir():
             continue
         try:
@@ -70,7 +111,7 @@ def find_latest_checkpoint(output_dir: Path) -> Path:
         candidates.append((mtime, p))
 
     if not candidates:
-        raise FileNotFoundError(f"Không tìm thấy checkpoint-* trong {output_dir}")
+        raise FileNotFoundError(f"Không tìm thấy {CHECKPOINT_DIR_GLOB} trong {output_dir}")
 
     # Sort theo mtime tăng dần, lấy cái mới nhất.
     candidates.sort(key=lambda x: x[0])
@@ -90,7 +131,12 @@ def main():
     parser.add_argument("--result-dir", default="", help="Thư mục JSON align rỗng")
     parser.add_argument("--src-column", default=DEFAULT_SRC_COLUMN, help="Cột nguồn Bahnar trong Master CSV")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE, help="Batch size inference")
-    parser.add_argument("--max-seq-length", type=int, default=DEFAULT_MAX_SEQ_LENGTH, help="Max seq length inference")
+    parser.add_argument(
+        "--max-new-tokens",
+        type=int,
+        default=DEFAULT_MAX_NEW_TOKENS,
+        help="Max new tokens per line when translating Master CSV",
+    )
     parser.add_argument(
         "--model-cache-dir",
         default=DEFAULT_MODEL_CACHE_DIR,
@@ -99,15 +145,15 @@ def main():
     parser.add_argument("--skip-train", action="store_true", help="Bỏ qua fine-tune, dùng checkpoint mới nhất hiện có")
     parser.add_argument(
         "--checkpoint-dir",
-        default="",
-        help="Nếu truyền, bỏ qua auto-find checkpoint và dùng checkpoint này để inference",
+        default=DEFAULT_CHECKPOINT_DIR,
+        help="Bỏ qua auto-find và dùng checkpoint này; mặc định theo DEFAULT_CHECKPOINT_DIR trong script (None = auto)",
     )
     args = parser.parse_args()
 
     date_tag = args.date_tag
-    master_dir = args.master_dir or str(BASE_DIR / f"VAD_ASR_results/Master/vad_asr_output_{date_tag}")
+    master_dir = args.master_dir or str(BASE_DIR / f"VAD_ASR_results/Master/{date_tag}")
     ocr_dir = args.ocr_dir or str(BASE_DIR / f"OCR_results/OCR_Vie_txt_{date_tag}")
-    prompt_output_dir = args.prompt_output_dir or str(BASE_DIR / f"Prompts_Master/prompts_output_{date_tag}")
+    prompt_output_dir = args.prompt_output_dir or str(BASE_DIR / f"Prompts_Master/{date_tag}")
     result_dir = args.result_dir or str(BASE_DIR / f"Align_result_json/Master_results/align_{date_tag}")
 
     print("\n" + "=" * 70)
@@ -127,7 +173,7 @@ def main():
         )
 
     # 2) Resolve checkpoint cho inference
-    if args.checkpoint_dir:
+    if args.checkpoint_dir is not None and str(args.checkpoint_dir).strip():
         checkpoint_dir = Path(args.checkpoint_dir).resolve()
     else:
         output_dir = load_output_dir_from_config(args.config)
@@ -146,12 +192,14 @@ def main():
             master_dir,
             "--model-dir",
             str(checkpoint_dir),
+            "--translate-progress-filename",
+            "master_progress.json",
             "--src-column",
             args.src_column,
             "--batch-size",
             str(args.batch_size),
-            "--max-seq-length",
-            str(args.max_seq_length),
+            "--max-new-tokens",
+            str(args.max_new_tokens),
             "--cache-dir",
             args.model_cache_dir,
         ],
@@ -162,6 +210,8 @@ def main():
     print("\n" + "=" * 70)
     print("▶ PHASE 5.1b: QA Translation (CSV)")
     print("=" * 70)
+    qa_log_dir = Path(master_dir) / "logs"
+    qa_log_dir.mkdir(parents=True, exist_ok=True)
     try:
         run_command(
             [
@@ -176,7 +226,7 @@ def main():
                 "--tgt-col",
                 "Translation",
                 "--output-dir",
-                master_dir,
+                str(qa_log_dir),
             ],
             cwd=str(BASE_DIR),
             check=False,
@@ -191,7 +241,7 @@ def main():
     run_command(
         [
             sys.executable,
-            str(BASE_DIR / "generate_prompts_final)align.py"),
+            str(BASE_DIR / "generate_prompts_final_align.py"),
             "--type-prompt",
             "Master",
             "--date-tag",

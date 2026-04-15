@@ -51,7 +51,7 @@ DATE_TAG = "yt_vtv5_playlist_400"
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT_DIR = str(BASE_DIR / f"Raw_videos_data/bahnar_processed_{DATE_TAG}")
-DEFAULT_VAD_ASR_DIR = str(BASE_DIR / f"VAD_ASR_results/Master/vad_asr_output_{DATE_TAG}")
+DEFAULT_VAD_ASR_DIR = str(BASE_DIR / f"VAD_ASR_results/Master/{DATE_TAG}")
 DEFAULT_MODEL_DIR = str(BASE_DIR / "T2TT_bdq-vie/bahnar_viet_t2t_kd/checkpoint-2535")
 DEFAULT_MODEL_CACHE_DIR = str(BASE_DIR / "T2TT_bdq-vie/model_cache")
 # Silero VAD + fairseq2 ASR (FAIRSEQ2_CACHE_DIR) — tách khỏi cache T2TT/HF merge
@@ -61,16 +61,20 @@ DEFAULT_ASR_CACHE_DIR = str(BASE_DIR / "VAD_ASR_results/model_cache")
 DEFAULT_BATCH_SIZE = 16
 DEFAULT_MAX_DURATION = 38.0
 DEFAULT_MIN_DURATION = 2.0
+DEFAULT_MAX_SILENCE = 2.0
 DEFAULT_SEGMENT_PAD_S = 0.032
 DEFAULT_DEVICE = None  # None = auto-detect
 
 # Translate
 DEFAULT_SRC_COLUMN = "transcript"
 DEFAULT_TRANSLATE_BATCH_SIZE = 32
-DEFAULT_MAX_SEQ_LENGTH = 32768
-DEFAULT_NUM_BEAMS = 5  # beam search (1 = greedy); khớp translate_transcript.NUM_BEAMS
+DEFAULT_MAX_NEW_TOKENS = 512
+DEFAULT_NUM_BEAMS = 1  # beam search (1 = greedy); khớp translate_transcript.NUM_BEAMS
 # True: luôn chạy T2TT và ghi đè cột Translation. False: chỉ bỏ qua CSV đã có Translation đủ từng dòng (không rỗng).
 DEFAULT_TRANSLATE_OVERWRITE = True
+# Tên file JSON tiến độ trong logs/ (và legacy ở thư mục gốc) — bước 1: CSV VAD+ASR; bước 2: CSV sau merge.
+DEFAULT_TRANSLATE_PROGRESS_FILENAME = "translate_progress.json"
+DEFAULT_TRANSLATE_PROGRESS_FILENAME_MERGED = "translate_progress_merged.json"
 
 # Merge
 DEFAULT_SILENCE_THRESHOLD = 5.0 # seconds
@@ -180,6 +184,8 @@ def main():
                         help=f"Max segment duration giây (default: {DEFAULT_MAX_DURATION})")
     parser.add_argument("--min_duration", type=float, default=DEFAULT_MIN_DURATION,
                         help=f"Min segment duration giây (default: {DEFAULT_MIN_DURATION})")
+    parser.add_argument("--max_silence", type=float, default=DEFAULT_MAX_SILENCE,
+                        help=f"Max silence giữa speech segments — chia tiếp nếu vượt ngưỡng, giây (default: {DEFAULT_MAX_SILENCE})")
     parser.add_argument("--segment_pad_s", type=float, default=DEFAULT_SEGMENT_PAD_S,
                         help=f"Pad mỗi bên khi cắt segment, giây (default: {DEFAULT_SEGMENT_PAD_S})")
     parser.add_argument("--device", type=str, default=DEFAULT_DEVICE,
@@ -199,8 +205,12 @@ def main():
                         help=f"Tên cột transcript nguồn (default: {DEFAULT_SRC_COLUMN})")
     parser.add_argument("--translate_batch_size", type=int, default=DEFAULT_TRANSLATE_BATCH_SIZE,
                         help=f"Batch size khi dịch (default: {DEFAULT_TRANSLATE_BATCH_SIZE})")
-    parser.add_argument("--max_seq_length", type=int, default=DEFAULT_MAX_SEQ_LENGTH,
-                        help=f"Max sequence length cho T2TT (default: {DEFAULT_MAX_SEQ_LENGTH})")
+    parser.add_argument(
+        "--max_new_tokens",
+        type=int,
+        default=DEFAULT_MAX_NEW_TOKENS,
+        help=f"Số token tối đa sinh khi dịch mỗi segment (default: {DEFAULT_MAX_NEW_TOKENS})",
+    )
     parser.add_argument("--num_beams", type=int, default=DEFAULT_NUM_BEAMS,
                         help=f"Số beams beam search khi dịch (default: {DEFAULT_NUM_BEAMS}; 1 = greedy)")
     parser.add_argument(
@@ -211,6 +221,41 @@ def main():
             "Ghi đè bản dịch mỗi lần chạy translate (mặc định: bật). "
             "Dùng --no-translate-overwrite để chỉ giữ nguyên file đã có Translation đầy đủ "
             "(mọi dòng không rỗng); có ô trống thì vẫn dịch lại."
+        ),
+    )
+    parser.add_argument(
+        "--no-translate-progress-resume",
+        action="store_true",
+        help=(
+            "Tắt bỏ qua CSV theo vad_asr_dir/translate_progress.json. "
+            "Mặc định không truyền: resume auto bật (skip file đã completed trong JSON)."
+        ),
+    )
+    parser.add_argument(
+        "--translate_progress_filename",
+        default=DEFAULT_TRANSLATE_PROGRESS_FILENAME,
+        help=(
+            "Tên file JSON tiến độ (trong logs/) cho bước dịch trên --vad_asr_dir "
+            f"(mặc định: {DEFAULT_TRANSLATE_PROGRESS_FILENAME})."
+        ),
+    )
+    parser.add_argument(
+        "--translate_progress_filename_merged",
+        default=DEFAULT_TRANSLATE_PROGRESS_FILENAME_MERGED,
+        help=(
+            "Tên file JSON tiến độ cho bước dịch trên --output_dir sau khi merge "
+            f"(mặc định: {DEFAULT_TRANSLATE_PROGRESS_FILENAME_MERGED}). "
+            "Chỉ dùng khi không bật --no-translate-merged."
+        ),
+    )
+    parser.add_argument(
+        "--translate-merged",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=(
+            "Sau merge, dịch lại toàn bộ CSV trong --output_dir (cùng model/cột transcript). "
+            "Dùng cùng --translate_progress_filename_merged cho file tiến độ riêng. "
+            "run_full_pipeline.sh bật sẵn bước này khi cần hai bước dịch."
         ),
     )
 
@@ -250,6 +295,15 @@ def main():
             print(
                 f"   Translate overwrite : {'ON (ghi đè Translation)' if args.translate_overwrite else 'OFF (bỏ qua nếu Translation đủ từng dòng)'}"
             )
+            tpf = args.translate_progress_filename
+            tpm = args.translate_progress_filename_merged
+            print(
+                f"   Translate progress resume : {'OFF' if args.no_translate_progress_resume else f'ON (auto, logs/{tpf} trên vad_asr_dir)'}"
+            )
+            print(
+                f"   Translate merged pass      : {'ON' if args.translate_merged else 'OFF'} "
+                f"(tiến độ: logs/{tpm} trên output_dir khi bật)"
+            )
             print("=" * 70)
 
             # ── Phase 2a: VAD + ASR ──────────────────────────────────────────────────
@@ -274,6 +328,7 @@ def main():
                         batch_size=args.batch_size,
                         max_duration=args.max_duration,
                         min_duration=args.min_duration,
+                        max_silence=args.max_silence,
                         segment_pad_s=args.segment_pad_s,
                         device=args.device,
                         cache_dir=args.asr_cache_dir,
@@ -304,10 +359,14 @@ def main():
                         model_dir=args.model_dir,
                         src_column=args.src_column,
                         batch_size=args.translate_batch_size,
-                        max_seq_length=args.max_seq_length,
+                        max_new_tokens=args.max_new_tokens,
                         cache_dir=args.model_cache_dir,
                         overwrite_translation=args.translate_overwrite,
                         num_beams=args.num_beams,
+                        resume_translate=(
+                            False if args.no_translate_progress_resume else None
+                        ),
+                        progress_filename=args.translate_progress_filename,
                     )
                 except Exception as e:
                     _mark_phase(progress_data, progress_path, "translate", "failed", error=str(e))
@@ -340,6 +399,54 @@ def main():
                     _mark_phase(progress_data, progress_path, "merge", "failed", error=str(e))
                     raise
                 _mark_phase(progress_data, progress_path, "merge", "completed", stats=stats)
+
+            # ── Translate (merged CSV): Bahnar → Việt lần 2 ───────────────────────────
+            translate_merged_completed = (
+                progress_data.get("phases", {}).get("translate_merged", {}).get("status")
+                == "completed"
+            )
+            should_skip_translate_merged = (
+                args.skip_translate
+                or not args.translate_merged
+                or (args.resume and translate_merged_completed)
+            )
+            if should_skip_translate_merged:
+                if args.translate_merged and args.skip_translate:
+                    print("⏭️  [Translate merged] Bỏ qua (--skip_translate)")
+                elif args.translate_merged and args.resume and translate_merged_completed:
+                    print("⏭️  [Translate merged] Bỏ qua (resume: phase đã completed)")
+            else:
+                print("\n" + "=" * 70)
+                print("▶  TRANSLATE (merged): Bahnar → Việt trên CSV sau merge")
+                print("=" * 70)
+                from translate_transcript import run_translate
+
+                _mark_phase(progress_data, progress_path, "translate_merged", "running")
+                try:
+                    run_translate(
+                        input_folder=args.output_dir,
+                        model_dir=args.model_dir,
+                        src_column=args.src_column,
+                        batch_size=args.translate_batch_size,
+                        max_new_tokens=args.max_new_tokens,
+                        cache_dir=args.model_cache_dir,
+                        overwrite_translation=args.translate_overwrite,
+                        num_beams=args.num_beams,
+                        resume_translate=(
+                            False if args.no_translate_progress_resume else None
+                        ),
+                        progress_filename=args.translate_progress_filename_merged,
+                    )
+                except Exception as e:
+                    _mark_phase(
+                        progress_data,
+                        progress_path,
+                        "translate_merged",
+                        "failed",
+                        error=str(e),
+                    )
+                    raise
+                _mark_phase(progress_data, progress_path, "translate_merged", "completed")
 
             # ── Summary ──────────────────────────────────────────────────────────────
             print("\n" + "=" * 70)

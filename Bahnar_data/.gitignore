@@ -54,3 +54,6 @@ Prompts_Translate/
 VideoSubFinder_src/
 viet_to_en_jsons/
 viet_to_en_prompts/
+
+temp/
+.vertex_batch_work/

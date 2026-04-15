@@ -47,14 +47,26 @@ def build_ba2vi_prompt(tokenizer, src_text: str, *, enable_thinking: bool = Fals
 
 MODEL_CACHE_DIR = str(Path(__file__).parent / "model_cache")
 
+# Độ dài context khi load Unsloth + tokenize prompt (không phải tham số “sinh bao nhiêu token”).
+DEFAULT_MODEL_MAX_SEQ_LENGTH = 32768
+
 
 class BahnarVietnameseInference:
     """Class inference cho dịch Bahnar→Vietnamese"""
     
-    def __init__(self, model_dir: str, max_seq_length: int = 32768, cache_dir: str | None = MODEL_CACHE_DIR):
+    def __init__(
+        self,
+        model_dir: str,
+        max_seq_length: int = DEFAULT_MODEL_MAX_SEQ_LENGTH,
+        cache_dir: str | None = MODEL_CACHE_DIR,
+        fast_inference: bool = False,
+        gpu_memory_utilization: float = 0.75,
+    ):
         self.model_dir = model_dir
         self.max_seq_length = max_seq_length
         self.cache_dir = cache_dir
+        self.fast_inference = fast_inference
+        self.gpu_memory_utilization = gpu_memory_utilization
         self.model = None
         self.tokenizer = None
         
@@ -111,6 +123,8 @@ class BahnarVietnameseInference:
                     device_map=device_map,
                     load_in_4bit=False,
                     load_in_8bit=False,
+                    fast_inference=self.fast_inference,
+                    gpu_memory_utilization=self.gpu_memory_utilization,
                     **self._hub_download_kw(),
                 )
                 self.model = PeftModel.from_pretrained(self.model, str(checkpoint_path), dtype=dtype)
@@ -131,6 +145,8 @@ class BahnarVietnameseInference:
                     model_name=self.model_dir,
                     max_seq_length=self.max_seq_length,
                     dtype=dtype,
+                    fast_inference=self.fast_inference,
+                    gpu_memory_utilization=self.gpu_memory_utilization,
                     **self._hub_download_kw(),
                 )
         else:
@@ -140,6 +156,8 @@ class BahnarVietnameseInference:
                 model_name=self.model_dir,
                 max_seq_length=self.max_seq_length,
                 dtype=dtype,
+                fast_inference=self.fast_inference,
+                gpu_memory_utilization=self.gpu_memory_utilization,
                 **self._hub_download_kw(),
             )
 
@@ -175,6 +193,8 @@ class BahnarVietnameseInference:
             model_name=base_model_name,
             max_seq_length=self.max_seq_length,
             dtype=dtype,
+            fast_inference=self.fast_inference,
+            gpu_memory_utilization=self.gpu_memory_utilization,
             **self._hub_download_kw(),
         )
         self.tokenizer = self._resolve_text_tokenizer(tokenizer_like)
@@ -396,7 +416,14 @@ class BahnarVietnameseInference:
         return results
 
 
-    def translate_file(self, input_file: str, output_file: str, batch_size: int = 8, num_beams: int = 1):
+    def translate_file(
+        self,
+        input_file: str,
+        output_file: str,
+        batch_size: int = 8,
+        num_beams: int = 1,
+        max_new_tokens: int = 2048,
+    ):
         """Dịch từ file text (mỗi dòng một câu)"""
         
         print(f"📄 Đọc file: {input_file}")
@@ -406,7 +433,12 @@ class BahnarVietnameseInference:
         print(f"   Tìm thấy {len(lines)} câu")
         
         # Dịch batch (chỉ cần bản đã xử lý cho file text)
-        translations = self.translate_batch(lines, batch_size=batch_size, num_beams=num_beams)
+        translations = self.translate_batch(
+            lines,
+            batch_size=batch_size,
+            num_beams=num_beams,
+            max_new_tokens=max_new_tokens,
+        )
         
         # Tạo thư mục output nếu chưa có
         output_path = Path(output_file)
@@ -420,10 +452,15 @@ class BahnarVietnameseInference:
         
         print(f"✅ Hoàn thành!")
     
-    def translate_csv(self, input_csv: str, output_csv: str, 
-                     src_column: str = "Tiếng Bahnar",
-                     batch_size: int = 8,
-                     num_beams: int = 1):
+    def translate_csv(
+        self,
+        input_csv: str,
+        output_csv: str,
+        src_column: str = "Tiếng Bahnar",
+        batch_size: int = 8,
+        num_beams: int = 1,
+        max_new_tokens: int = 2048,
+    ):
         """Dịch từ CSV và lưu kết quả vào CSV mới"""
         
         import pandas as pd
@@ -440,7 +477,11 @@ class BahnarVietnameseInference:
         
         # Dịch batch (lấy cả bản đã xử lý và raw để test)
         translations = self.translate_batch(
-            texts, batch_size=batch_size, num_beams=num_beams, return_raw=False
+            texts,
+            batch_size=batch_size,
+            num_beams=num_beams,
+            max_new_tokens=max_new_tokens,
+            return_raw=False,
         )
         
         # Thêm cột dịch và cột output raw vào DataFrame
@@ -481,13 +522,6 @@ Ví dụ sử dụng:
         default="./bahnar_viet_t2t/checkpoint-6430",
         help="Thư mục chứa model đã fine-tune"
     )
-    parser.add_argument(
-        "--max-seq-length",
-        type=int,
-        default=32768,
-        help="Độ dài sequence tối đa (mặc định: 32768)"
-    )
-    
     # Input/Output arguments
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -563,8 +597,22 @@ Ví dụ sử dụng:
         default=5,
         help="Số beams cho beam search (mặc định: 1 = greedy)"
     )
+    parser.add_argument(
+        "--fast-inference",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Bật/tắt fast inference backend của Unsloth (mặc định: bật)"
+    )
+    parser.add_argument(
+        "--gpu-memory-utilization",
+        type=float,
+        default=0.75,
+        help="Tỷ lệ VRAM cho fast inference (0.0-1.0, mặc định: 0.75)"
+    )
     
     args = parser.parse_args()
+    if not (0.0 < args.gpu_memory_utilization <= 1.0):
+        parser.error("--gpu-memory-utilization phải nằm trong khoảng (0.0, 1.0].")
     
     # Validate arguments
     if args.input_file and not args.output_file:
@@ -579,7 +627,8 @@ Ví dụ sử dụng:
     
     inferencer = BahnarVietnameseInference(
         model_dir=args.model_dir,
-        max_seq_length=args.max_seq_length
+        fast_inference=args.fast_inference,
+        gpu_memory_utilization=args.gpu_memory_utilization,
     )
     
     # Load model
@@ -608,7 +657,8 @@ Ví dụ sử dụng:
             input_file=args.input_file,
             output_file=args.output_file,
             batch_size=args.batch_size,
-            num_beams=args.num_beams
+            num_beams=args.num_beams,
+            max_new_tokens=args.max_new_tokens,
         )
         
     elif args.input_csv:
@@ -618,7 +668,8 @@ Ví dụ sử dụng:
             output_csv=args.output_csv,
             src_column=args.src_column,
             batch_size=args.batch_size,
-            num_beams=args.num_beams
+            num_beams=args.num_beams,
+            max_new_tokens=args.max_new_tokens,
         )
     
     print("\n" + "="*70)

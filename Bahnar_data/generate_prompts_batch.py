@@ -1,5 +1,8 @@
 import argparse
 import glob
+import glob
+import glob
+import glob
 import os
 import re
 from pathlib import Path
@@ -286,7 +289,7 @@ def main():
         BASE_DIR / f"VAD_ASR_results/{type_prompt}/vad_asr_output_merged_silence5.0s_tokens512_{date_tag}"
     )
     ocr_dir = args.ocr_dir or str(BASE_DIR / f"OCR_results/OCR_Vie_txt_{date_tag}")
-    output_dir = args.output_dir or str(BASE_DIR / f"Prompts_{type_prompt}/prompts_output_{date_tag}")
+    output_dir = args.output_dir or str(BASE_DIR / f"Prompts_{type_prompt}/{date_tag}")
     result_dir = args.result_dir or str(BASE_DIR / f"Align_result_json/{type_prompt}_results/align_{date_tag}")
 
     stats = run_generate_prompts(

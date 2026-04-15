@@ -5,6 +5,7 @@ Extracted from train_kaggle.py for better modularity
 
 from dataclasses import dataclass, field
 from typing import Optional
+import importlib
 
 from torch.distributed.fsdp import (
     ShardingStrategy,
@@ -24,6 +25,7 @@ class TrainingConfig:
     # Model configuration
     model_name_or_path: str = "/home/uet/cuongdam/S2T/hf_models/seamless-m4t-v2-large/models--facebook--seamless-m4t-v2-large/snapshots/5f8cc790b19fc3f67a61c105133b20b34e3dcb76"  # Local path to model
     hf_repo_id: str = "facebook/seamless-m4t-v2-large"  # HuggingFace repo ID for download
+    model_module_name: str = "speech2text_model_v2_attnres"  # Python module containing SeamlessM4T model classes
     is_pretrained: bool = True  # True if loading pretrained weights, False if from scratch
     hf_cache_dir: Optional[str] = None  # Cache directory for HuggingFace models (auto-detect Kaggle if None)
     force_download: bool = False  # Force re-download even if local model exists
@@ -33,18 +35,25 @@ class TrainingConfig:
     per_device_train_batch_size: int = 8
     gradient_accumulation_steps: int = 8
     max_grad_norm: float = 1.0
-    weight_decay: float = 0.01
+    weight_decay: float = 0.01  # Initial weight decay
+    use_weight_decay_schedule: bool = True  # Linearly decay weight decay over total steps
+    weight_decay_end: float = 0.0  # Final weight decay at the last training step
     
     # Adam optimizer configuration
     adam_beta1: float = 0.9  # Beta1 for Adam optimizer
     adam_beta2: float = 0.996  # Beta2 for Adam optimizer
     adam_eps: float = 1e-8  # Epsilon for Adam optimizer
     
+    # Muon optimizer configuration
+    muon_momentum: float = 0.95  # Momentum for Muon update
+    muon_ns_steps: int = 5  # Polar express iterations
+    muon_betas: tuple[float, float] = (0.95, 0.95)  # (beta1 placeholder, beta2 used by Muon)
+    
     # Data configuration
     max_audio_length: int = 45 # seconds
     max_text_length: int = None  # tokens
     excel_paths: list[str] = field(default_factory=lambda: [
-        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/manifest_csv/original_data.csv",
+        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/train_split.csv",
     ])
     audio_col: str = "Audio_path"
     vie_col: str = "Tiếng Việt"
@@ -62,12 +71,12 @@ class TrainingConfig:
     
     # Stage A auto-calculation constants
     min_stage_a_steps: int = None
-    stage_a_ratio: float = 0.8  # 50% of total steps
+    stage_a_ratio: float = 0.95  # % of total steps
     
     # Stage B: Unfreeze top-k decoder layers (progressive, 6 rounds)
     stage_b_steps: Optional[int] = None  # If None, compute from ratio below
     min_stage_b_steps: int = None
-    stage_b_ratio: float = 0.2  # 30% of total steps
+    stage_b_ratio: float = 0.05  # 30% of total steps
     num_stage_b_rounds: int = None  # Number of rounds to progressively unfreeze
     unfreeze_top_k: int = 4  # Number of top decoder layers to unfreeze progressively
     decoder_lr: float = 3e-6  # LOW LR: ~10x lower than encoder to preserve Vietnamese knowledge
@@ -81,7 +90,7 @@ class TrainingConfig:
     use_token_kd: bool = True
     use_encoder_kd: bool = False
 
-    tau_teacher_kd: float = 1.2
+    tau_teacher_kd: float = 1.0
 
     encoder_kd_alpha: float = 2.0
     kd_alpha_stage_a: float = 1.0 # KD weight in stage A
@@ -114,14 +123,21 @@ class TrainingConfig:
     torch_compile_fullgraph: bool = False
     torch_compile_dynamic: bool = True
     
+    # Torch.compile for teacher model (separate from student)
+    use_torch_compile_teacher: bool = True
+    torch_compile_backend_teacher: str = "inductor"
+    torch_compile_mode_teacher: str = "default"
+    torch_compile_fullgraph_teacher: bool = False
+    torch_compile_dynamic_teacher: bool = True
+    
     # Checkpointing
     output_dir: str = "./output"  # Directory for logs and outputs
     checkpoint_dir: Optional[str] = None  # Directory for local checkpoints (if None, uses output_dir/checkpoints)
-    save_steps: int = 100000
+    save_steps: int = 500
     save_total_limit: int = 2
     resume_from_checkpoint: Optional[str] = None
     save_full_model: bool = True  # If True, save entire model including frozen text_encoder (~12GB). If False, only trainable parts (~10GB)
-    save_optimizer_state: bool = False  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
+    save_optimizer_state: bool = True  # If False, only save model weights (much smaller, ~5GB, but can't resume training)
     
     # Logging
     logging_steps: int = 2
@@ -137,17 +153,17 @@ class TrainingConfig:
     hf_hub_private: bool = False  # Make repo private
     
     # Evaluation settings
-    eval_steps: int = 400  # Evaluate every N steps
+    eval_steps: int = 1000  # Evaluate every N steps
     eval_at_start: bool = False  # Evaluate before training starts
     eval_after_stage: bool = False  # Evaluate after each curriculum stage
     eval_dataset_paths: list[str] = field(default_factory=lambda: [
-        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/test_csv/test_500.csv"
+        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/val_split.csv"
     ])
     eval_combine_paths: bool = True  # If True, concatenate all eval CSVs and run one evaluation pass per step
     eval_audio_col: str = "Audio_path"  # Column for audio files (use "Audio_path" instead of "source")
-    eval_batch_size: int = 4 # Batch size for evaluation (typically 1 for beam search)
-    eval_beam_size: int = 5  # Beam size for beam search during evaluation
-    eval_max_samples_periodic: int = 500  # Max samples for periodic evaluation (fast)
+    eval_batch_size: int = 8 # Batch size for evaluation (typically 1 for beam search)
+    eval_beam_size: int = 1  # Beam size for beam search during evaluation
+    eval_max_samples_periodic: int = 3000  # Max samples for periodic evaluation (fast)
     eval_max_samples_final: Optional[int] = None  # Max samples for final evaluation (all)
     
     # Optimization - Gradient Checkpointing
@@ -164,7 +180,7 @@ class TrainingConfig:
     
     # Scheduler configuration (GLOBAL - applies to entire training across all stages)
     min_warmup_steps: int = 100  # Minimum warmup steps (fallback if warmup_ratio * total_steps < this)
-    warmup_ratio: float = 0.1  # Warmup ratio relative to TOTAL training steps (all stages)
+    warmup_ratio: float = 0.05  # Warmup ratio relative to TOTAL training steps (all stages)
     min_lr_ratio: float = 0.05  # Minimum LR ratio for cosine scheduler (LR decays to base_lr * min_lr_ratio)
     
     # Random seed
@@ -253,13 +269,12 @@ class FSDPStudentConfig:
             return None
     
     @staticmethod
-    def get_auto_wrap_policy(model_config):
+    def get_auto_wrap_policy(model_config, model_module_name: str = "speech2text_model_v2"):
         """Get auto wrap policy for transformer layers"""
-        from speech2text_model_v2 import (
-            SeamlessM4Tv2ConformerEncoderLayer,
-            SeamlessM4Tv2EncoderLayer,
-            SeamlessM4Tv2DecoderLayer,
-        )
+        model_module = importlib.import_module(model_module_name)
+        SeamlessM4Tv2ConformerEncoderLayer = getattr(model_module, "SeamlessM4Tv2ConformerEncoderLayer")
+        SeamlessM4Tv2EncoderLayer = getattr(model_module, "SeamlessM4Tv2EncoderLayer")
+        SeamlessM4Tv2DecoderLayer = getattr(model_module, "SeamlessM4Tv2DecoderLayer")
         
         from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
         
@@ -304,12 +319,11 @@ class FSDPTeacherConfig:
             return None
     
     @staticmethod
-    def get_auto_wrap_policy_teacher(model_config):
+    def get_auto_wrap_policy_teacher(model_config, model_module_name: str = "speech2text_model_v2"):
         """Get auto wrap policy for transformer layers"""
-        from speech2text_model_v2 import (
-            SeamlessM4Tv2Encoder,
-            SeamlessM4Tv2Decoder,
-        )
+        model_module = importlib.import_module(model_module_name)
+        SeamlessM4Tv2Encoder = getattr(model_module, "SeamlessM4Tv2Encoder")
+        SeamlessM4Tv2Decoder = getattr(model_module, "SeamlessM4Tv2Decoder")
         
         from torch.distributed.fsdp.wrap import transformer_auto_wrap_policy
         

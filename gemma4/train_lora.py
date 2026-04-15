@@ -1,6 +1,5 @@
 import argparse
 from pathlib import Path
-import yaml
 
 from trl import SFTConfig, SFTTrainer
 from unsloth import FastModel
@@ -8,11 +7,13 @@ from unsloth.trainer import UnslothVisionDataCollator
 
 from dataset import Gemma4S2TDataset
 from model import ModelLoadConfig, load_base_model
-
-
-def load_config(config_path: str) -> dict:
-    with open(config_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+from train_utils import (
+    build_eval_dataset,
+    eval_sft_kwargs,
+    load_config,
+    setup_wandb_from_config,
+    wandb_run_name_base,
+)
 
 
 def attach_lora_for_audio_and_lm(model, config: dict):
@@ -36,6 +37,9 @@ def attach_lora_for_audio_and_lm(model, config: dict):
 
 
 def train(config: dict):
+    setup_wandb_from_config(config)
+    run_base = wandb_run_name_base(config)
+
     model, processor = load_base_model(
         ModelLoadConfig(
             model_name=config["model_name"],
@@ -50,13 +54,17 @@ def train(config: dict):
     dataset = Gemma4S2TDataset(
         csv_path=config["csv_path"],
         audio_col=config["audio_col"],
-        text_col=config["text_col"],
-        target_sample_rate=config["target_sample_rate"],
+        vie_col=config["vie_col"],
+        eng_col=config["eng_col"],
+        target_sr=int(config["target_sample_rate"]),
     )
+    eval_dataset = build_eval_dataset(config)
+    eval_kw = eval_sft_kwargs(config, eval_dataset)
 
     trainer = SFTTrainer(
         model=model,
         train_dataset=dataset,
+        eval_dataset=eval_dataset,
         processing_class=processor.tokenizer,
         data_collator=UnslothVisionDataCollator(model, processor),
         args=SFTConfig(
@@ -78,7 +86,8 @@ def train(config: dict):
             dataset_text_field="",
             dataset_kwargs={"skip_prepare_dataset": True},
             max_length=config["max_seq_length"],
-            run_name=f"{config['run_name']}-lora-audio-lm",
+            run_name=f"{run_base}-lora-audio-lm",
+            **eval_kw,
         ),
     )
     trainer.train()
