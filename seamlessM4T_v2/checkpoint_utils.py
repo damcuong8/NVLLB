@@ -438,6 +438,9 @@ def _save_single_gpu_checkpoint(
     base_dir = getattr(config, "checkpoint_dir", None) or os.path.join(
         config.output_dir, "checkpoints"
     )
+    if getattr(config, "save_total_limit", None) is not None:
+        # Free one slot before writing the next checkpoint to reduce disk pressure.
+        _cleanup_old_checkpoints(config, base_dir, keep_latest_n=max(config.save_total_limit - 1, 1))
     checkpoint_dir = os.path.join(base_dir, f"checkpoint-{checkpoint_step}")
     os.makedirs(checkpoint_dir, exist_ok=True)
     checkpoint_file = os.path.join(checkpoint_dir, "pytorch_model.bin")
@@ -558,6 +561,9 @@ def save_checkpoint(
     )
     checkpoint_dir = os.path.join(base_dir, f"checkpoint-{checkpoint_step}")
     save_optimizer_state = getattr(config, "save_optimizer_state", True)
+    if getattr(config, "save_total_limit", None) is not None:
+        # Free one slot before writing the next checkpoint to reduce disk pressure.
+        _cleanup_old_checkpoints(config, base_dir, keep_latest_n=max(config.save_total_limit - 1, 1))
 
     # Disk space check
     stat = shutil.disk_usage(base_dir if os.path.exists(base_dir) else config.output_dir)
@@ -772,8 +778,12 @@ def _normalise_checkpoint_format(checkpoint: dict) -> dict:
         new["scaler"] = app["scaler"]
     new["epoch"] = meta.get("epoch", 0)
     new["step"] = meta.get("step", 0)
+    new["global_step"] = meta.get("global_step", meta.get("step", 0))
     new["stage"] = meta.get("stage", None)
-    logger.info(f"Converted: epoch={new['epoch']}, step={new['step']}, stage={new['stage']}")
+    logger.info(
+        f"Converted: epoch={new['epoch']}, step={new['step']}, "
+        f"global_step={new['global_step']}, stage={new['stage']}"
+    )
     return new
 
 
@@ -784,13 +794,40 @@ def _load_model_state(model, checkpoint: dict, *, strict: bool) -> None:
         logger.warning(f"Checkpoint missing 'model' key. Top-level keys: {keys}")
         raise ValueError("Unrecognised checkpoint format: missing 'model' key")
 
+    model_keys = set(model.state_dict().keys())
+    checkpoint_model_state = checkpoint["model"]
+    model_has_orig_mod = any(k.startswith("_orig_mod.") for k in model_keys)
+    checkpoint_has_orig_mod = any(k.startswith("_orig_mod.") for k in checkpoint_model_state.keys())
+
+    # Handle torch.compile key namespace mismatch.
+    if model_has_orig_mod and not checkpoint_has_orig_mod:
+        checkpoint_model_state = {f"_orig_mod.{k}": v for k, v in checkpoint_model_state.items()}
+        logger.info("Adjusted checkpoint keys by adding '_orig_mod.' prefix")
+    elif checkpoint_has_orig_mod and not model_has_orig_mod:
+        checkpoint_model_state = {
+            (k[len("_orig_mod."):] if k.startswith("_orig_mod.") else k): v
+            for k, v in checkpoint_model_state.items()
+        }
+        logger.info("Adjusted checkpoint keys by stripping '_orig_mod.' prefix")
+
+    checkpoint_keys = set(checkpoint_model_state.keys())
+    matched_keys = model_keys & checkpoint_keys
+    if model_keys:
+        match_ratio = (len(matched_keys) / len(model_keys)) * 100.0
+        logger.info(
+            "Checkpoint/model key overlap: %d/%d (%.2f%%)",
+            len(matched_keys),
+            len(model_keys),
+            match_ratio,
+        )
+
     try:
-        missing_keys, unexpected_keys = model.load_state_dict(checkpoint["model"], strict=strict)
+        missing_keys, unexpected_keys = model.load_state_dict(checkpoint_model_state, strict=strict)
     except RuntimeError as exc:
         if ("Missing key(s)" in str(exc) or "Unexpected key(s)" in str(exc)) and strict:
             logger.error(f"State dict mismatch: {exc}")
             logger.info("Retrying with strict=False…")
-            missing_keys, unexpected_keys = model.load_state_dict(checkpoint["model"], strict=False)
+            missing_keys, unexpected_keys = model.load_state_dict(checkpoint_model_state, strict=False)
             logger.warning("Loaded with strict=False")
         else:
             raise
@@ -821,12 +858,24 @@ def _load_model_state(model, checkpoint: dict, *, strict: bool) -> None:
 def _load_optimizer_state(optimizer, scheduler, scaler, checkpoint: dict) -> None:
     """Restore optimizer, scheduler and scaler states from *checkpoint*."""
     if optimizer is not None and "optimizer" in checkpoint:
-        optimizer.load_state_dict(checkpoint["optimizer"])
-        logger.info("✓ Optimizer state dict loaded")
+        try:
+            optimizer.load_state_dict(checkpoint["optimizer"])
+            logger.info("✓ Optimizer state dict loaded")
+        except ValueError as exc:
+            # Common when optimizer param groups changed between runs.
+            logger.warning(
+                "Skipping optimizer state restore due to incompatible parameter groups: %s",
+                exc,
+            )
+        except Exception as exc:
+            logger.warning("Skipping optimizer state restore due to error: %s", exc)
 
     if scheduler is not None and "scheduler" in checkpoint:
-        scheduler.load_state_dict(checkpoint["scheduler"])
-        logger.info("✓ Scheduler state dict loaded")
+        try:
+            scheduler.load_state_dict(checkpoint["scheduler"])
+            logger.info("✓ Scheduler state dict loaded")
+        except Exception as exc:
+            logger.warning("Skipping scheduler state restore due to error: %s", exc)
 
     if scaler is not None and "scaler" in checkpoint:
         try:
@@ -912,10 +961,11 @@ def load_checkpoint(
     metadata = {
         "epoch": checkpoint.get("epoch", 0),
         "step": checkpoint.get("step", 0),
+        "global_step": checkpoint.get("global_step", checkpoint.get("step", 0)),
         "stage": checkpoint.get("stage", None),
     }
     logger.info(
         f"Loaded checkpoint: epoch={metadata['epoch']}, "
-        f"step={metadata['step']}, stage={metadata['stage']}"
+        f"step={metadata['step']}, global_step={metadata['global_step']}, stage={metadata['stage']}"
     )
     return metadata

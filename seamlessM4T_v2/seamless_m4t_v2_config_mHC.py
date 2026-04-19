@@ -314,6 +314,7 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         speech_encoder_attn_res_block_size=0,
         encoder_attn_res_block_size=0,
         decoder_attn_res_block_size=0,
+        attn_res_mix_gate_logit_init=-8.0,
         # manifold constrained hyper-connection (mHC)
         n_HC=4,
         sinkhorn_iters=20,
@@ -420,6 +421,7 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         self.speech_encoder_attn_res_block_size = speech_encoder_attn_res_block_size
         self.encoder_attn_res_block_size = encoder_attn_res_block_size
         self.decoder_attn_res_block_size = decoder_attn_res_block_size
+        self.attn_res_mix_gate_logit_init = attn_res_mix_gate_logit_init
 
         # mHC config
         self.n_HC = n_HC

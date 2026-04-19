@@ -1,0 +1,26 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Thưa quý vị và bà con! Tập trung xây dựng cơ sở Hội vững mạnh, trọng tâm là nâng cao năng lực cán bộ Hội cơ sở và xây dựng Chi hội vùng dân tộc thiểu số, vùng biên giới. Đây là chủ đề năm được Hội Liên hiệp Phụ nữ tỉnh Gia Lai triển khai thực hiện trong năm 2023 này. Với đặc thù của địa phương có gần 52% hội viên, phụ nữ dân tộc thiểu số, Hội Liên hiệp Phụ nữ huyện Chư Sê, tỉnh Gia Lai đã và đang triển khai nhiều hoạt động thiết thực nhằm tập hợp, thu hút phụ nữ dân tộc thiểu số tham gia sinh hoạt, qua đó nâng cao chất lượng và hiệu quả hoạt động của các Chi hội vùng dân tộc thiểu số.
+1: Xã Dun là một trong những xã có đông người dân là đồng bào dân tộc thiểu số trong huyện Chư Sê. Nhằm phát huy vai trò của Hội LHPN các cấp trong việc tham gia giải quyết các vấn đề liên quan đến phụ nữ và trẻ em, tháng 4/2023, Hội Liên hiệp Phụ nữ huyện Chư Sê đã phối hợp với Hội Liên hiệp Phụ nữ xã Dun thành lập câu lạc bộ “Phụ nữ nói không với tảo hôn” và câu lạc bộ “Thanh niên xung kích”. 02 câu lạc bộ thu hút 50 chị em phụ nữ lớn tuổi và trong độ tuổi thanh niên ở làng Greo Pêt tham gia.
+2: Với thông điệp “Không kết hôn sớm, không lấy nhau trong cùng dòng họ”, các thành viên trong câu lạc bộ không chỉ là những thành viên tích cực trong thực hiện mà còn là những tuyên truyền viên tham gia vận động bạn bè, người thân và dân làng.
+3: Không để con em bỏ học sớm, bắt vợ, bắt chồng hay liên quan đến các tệ nạn xã hội. Qua đó phấn đấu 100% các hộ gia đình có con em chưa đủ tuổi kết hôn nhưng có ý định kết hôn sẽ được can thiệp kịp thời. Thời gian qua, Hội Liên hiệp Phụ nữ xã và các thành viên trong câu lạc bộ đã tham gia can thiệp, ngăn chặn kịp thời các trường hợp tảo hôn trên địa bàn.
+4: Trong làng cũng có trường hợp tảo hôn, chúng tôi tụ tập hội viên phụ nữ để triển khai nội dung này luôn để khắc phục. Hội viên nào nghi nghi có bồ bịch hay chuẩn bị cưới là chúng tôi sẵn sàng can thiệp, hỗ trợ.
+5: Những trường hợp chưa đủ tuổi kết hôn đã ngăn chặn 4 trường hợp định kết hôn. Chúng tôi tuyên truyền, vận động gia đình không được tổ chức sớm. Cho con cháu lấy chồng sớm là ảnh hưởng đến sức khỏe con cái và vi phạm pháp luật nữa.
+6: Để thực hiện hiệu quả chủ đề năm 2023: “Tập trung xây dựng cơ sở Hội vững mạnh, trọng tâm là nâng cao năng lực cán bộ Hội cơ sở và xây dựng Chi hội vùng dân tộc thiểu số, vùng biên giới”. Bên cạnh thành lập, duy trì các mô hình tập hợp, thu hút hội viên tại các vùng dân tộc thiểu số, Hội LHPN huyện Chư Sê còn quan tâm thực hiện phương châm “3 cùng” với chi Hội: “Cùng nghe phụ nữ nói, cùng nói cho phụ nữ hiểu, cùng làm cho phụ nữ theo”. Bên cạnh đó, các Chi hội vùng dân tộc thiểu số, vùng tôn giáo còn tích cực vận động.
+7: Khuyến khích các hội viên tham gia xây dựng gia đình “5 không, 3 sạch”, “5 có, 3 sạch”, tham gia xây dựng nông thôn mới. Đặc biệt, vấn đề quan trọng quyết định đến việc hội viên, phụ nữ tham gia sinh hoạt Hội đó là Hội LHPN các cấp tổ chức nhiều hoạt động nhằm hỗ trợ hội viên phụ nữ phát triển kinh tế. Qua đó góp phần thực hiện hiệu quả phong trào thi đua “Hội viên dân tộc thiểu số thay đổi nếp nghĩ, thực hiện tiết kiệm trong chi tiêu” vươn lên thoát nghèo bền vững.
+8: Tôi cũng để dành 100 đến 200 ngàn đồng bỏ heo đất. Bây giờ tiết kiệm được khi đau ốm hay có việc gì thì em lấy tiền đó xài, đỡ vay ở ngoài lãi cao.
+9: Hội Liên hiệp Phụ nữ huyện Chư Sê tổ chức nhiều hoạt động nhằm tập hợp và thu hút hội viên như: Phối hợp với Ngân hàng Chính sách xã hội huyện để chị em vay vốn phát triển kinh tế. Khuyến khích các chị em, nhất là chị em đồng bào dân tộc thiểu số tiết kiệm từ 5 đến 10 triệu đồng. Nhờ nguồn vốn tiết kiệm 5 đến 10 triệu đồng và nguồn quỹ đồng hành cùng phụ nữ nghèo, chị em phụ nữ ở các địa phương đã cho xoay vòng vốn vay và tạo điều kiện cho chị em thoát khỏi tình trạng cơ cực về kinh tế và kinh tế ngày càng phát triển hơn.
+10: Việc triển khai các hoạt động phù hợp với đặc thù của hội viên, phụ nữ tại địa phương, năm 2023, Hội Liên hiệp Phụ nữ huyện Chư Sê phấn đấu các cấp Hội đồng hành ít nhất 60% Chi hội vùng dân tộc thiểu số, vùng tôn giáo trong thực hiện các phong trào thi đua, cuộc vận động và các nhiệm vụ trọng tâm công tác Hội.
+11: Bên cạnh đó có 80% Chi hội vùng dân tộc thiểu số xếp loại hoàn thành tốt nhiệm vụ trở lên. Qua đó phát huy hiệu quả vai trò của các Chi hội đó là cái nôi đầu tiên của công tác Hội tại cơ sở, tạo tiền đề để xây dựng tổ chức Hội ngày càng vững mạnh.
+---
+Output (only the JSON array, nothing else):

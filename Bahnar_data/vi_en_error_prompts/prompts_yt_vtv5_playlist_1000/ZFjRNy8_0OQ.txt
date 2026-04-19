@@ -1,0 +1,35 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Đưa lao động đi làm việc ở nước ngoài theo hợp đồng là chủ trương đúng đắn của Đảng và Nhà nước, mở ra cơ hội sinh kế, nâng cao thu nhập, giúp nhiều gia đình vùng núi cải thiện cuộc sống.
+1: Tỉnh Quảng Ngãi đã triển khai các giải pháp, chính sách phối hợp chặt chẽ với các ngành, địa phương để thực hiện hiệu quả công tác đưa lao động đi làm việc ở nước ngoài theo hợp đồng.
+2: Cùng với nhiều giải pháp đồng bộ, việc kết nối cung cầu lao động không chỉ được thực hiện trên giấy tờ mà còn được cụ thể hóa bằng các chuyến đi thực tế, giúp người lao động tỉnh Quảng Ngãi có cơ hội tìm kiếm việc làm ở nước ngoài một cách an toàn và hiệu quả.
+3: Anh Đinh Văn Diêm ở thôn Nước Bao, xã Sơn Hà, tỉnh Quảng Ngãi, trở về quê sau 03 năm làm việc theo hợp đồng tại Hàn Quốc. Với số vốn tích lũy được, anh mạnh dạn đầu tư khởi nghiệp ngay tại địa phương. Nhận thấy nhu cầu vận chuyển cây keo ngày càng cao, anh quyết định mua xe tải để cho thuê.
+4: Đi học 03 tháng rồi đi thi, thì qua bên đó làm việc. Tôi may mắn gặp công ty tốt, phù hợp với khả năng, sức lao động. Đi làm việc ở Hàn Quốc về kinh tế ổn định hơn, có vốn làm ăn.
+5: Ngôi nhà khang trang vừa hoàn thành là niềm mơ ước của vợ chồng ông Đinh Pa Rét ở thôn Nước Rin, xã Sơn Hà. Nguồn kinh phí xây dựng được do con gái làm việc tại Nhật Bản gửi về. Con gái ông Rét làm việc ở nước ngoài theo hợp đồng tại Nhật Bản từ năm 2023. Công việc ổn định, thu nhập khá nên có điều kiện tài chính giúp gia đình ổn định cuộc sống và thoát nghèo.
+6: Xác định việc đưa người lao động đi làm việc ở nước ngoài theo hợp đồng là giải pháp quan trọng trong công tác giảm nghèo bền vững, các địa phương chú trọng tuyên truyền, nâng cao nhận thức cho người dân. Từ việc tư vấn trực tiếp tại cơ sở, đến phối hợp tuyên truyền đã giúp người dân hiểu đúng, hiểu rõ hơn về quyền lợi.
+7: Ban cán sự thôn họp thôn, tuyên truyền bà con có con học hết 12 cố gắng đi học, hoặc đi làm việc ở nước ngoài, tạo thêm thu nhập. Ủy ban nhân dân xã tham mưu cấp ủy xây dựng kế hoạch, phối hợp với Mặt trận và các đoàn thể, tuyên truyền chính sách của Đảng, Nhà nước về đưa lao động đi làm việc theo hợp đồng.
+8: Hàng năm, số lao động xuất cảnh luôn đạt và vượt chỉ tiêu đề ra.
+9: Việc chuẩn bị nguồn nhân lực đạt chuẩn đóng vai trò hết sức quan trọng. 5 năm qua, Trung tâm Dịch vụ việc làm đã tư vấn, đào tạo kỹ năng cho hàng nghìn lao động đi làm việc ở nước ngoài theo hợp đồng. Qua đó, giúp người lao động tiếp cận môi trường làm việc mới, nâng cao chất lượng nguồn nhân lực và mở rộng sang các thị trường thu nhập cao như Nhật Bản, Hàn Quốc.
+10: Trung tâm đã đào tạo về ngôn ngữ, kỹ năng cần thiết khi sang nước ngoài sinh sống. Nhờ được hướng dẫn kỹ, em cảm thấy rất tự tin.
+11: 05 năm qua, Trung tâm tập trung vào 02 thị trường chính là Nhật Bản, Hàn Quốc và một số nước Châu Âu như Đức. Nhiều lao động tham gia theo hợp đồng mang lại thu nhập tốt, tạo thêm điều kiện sản xuất và giải quyết việc làm tại địa phương. Đây là tín hiệu tích cực cho công tác đưa người lao động ra nước ngoài làm việc theo hợp đồng.
+12: Năm đó, tôi đi làm ở nước ngoài theo hợp đồng.
+13: 05 năm qua, có hơn 4.500 lao động đi làm việc theo hợp đồng; tập trung các thị trường truyền thống Nhật Bản, Hàn Quốc, Đài Loan, Saudi Arabia.
+14: Chương trình đã mở ra cơ hội cho nhiều lao động là người nghèo, cận nghèo, dân tộc thiểu số vươn lên thoát nghèo bền vững. Tỷ lệ hộ nghèo toàn tỉnh giảm xuống còn 1,8% vào cuối năm 2025. Bình quân giảm 2,25%/năm, vượt chỉ tiêu Trung ương giao. Quảng Ngãi phấn đấu đạt mục tiêu đưa 5.500 lao động đi làm việc ở nước ngoài theo hợp đồng.
+15: Sở tham mưu cho tỉnh, dự kiến chỉ tiêu mỗi năm 1.000 lao động.
+16: Tăng cường công tác lãnh, chỉ đạo, công tác tuyên truyền, vận động. Cán bộ xã, thôn phải nắm người lao động để sát với thực tế.
+17: Đồng thời, thực hiện tốt công tác tuyên truyền sâu rộng cho người dân về vấn đề này. Tỉnh Quảng Ngãi tiếp tục tập trung đào tạo nghề và ngoại ngữ, định hướng nghề nghiệp sát với nhu cầu thị trường.
+18: Phối hợp giữa doanh nghiệp, Trung tâm Dịch vụ việc làm, các cơ sở đào tạo nhằm chuẩn bị tốt nguồn lao động chất lượng.
+19: Nâng cao năng lực tư vấn, kết nối thị trường, các chính sách hỗ trợ và kiểm tra, giám sát.
+20: Để đưa lao động đi làm việc ở nước ngoài tiếp tục mang lại hiệu quả thiết thực.
+---
+Output (only the JSON array, nothing else):

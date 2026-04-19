@@ -217,9 +217,8 @@ class ViBaSpeechToTextDataset(Dataset):
                 missing_files += 1
                 continue
 
-            # Use sf.info for faster duration check without loading whole file
-            info = sf.info(audio_path)
-            duration_seconds = info.duration
+            # Use duration column from csv for faster check
+            duration_seconds = float(row["duration"])
 
             if duration_seconds <= max_audio_length:
                 valid_indices.append(idx)

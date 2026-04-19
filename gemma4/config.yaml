@@ -4,6 +4,7 @@ dtype: "bfloat16"
 max_seq_length: 8192
 load_in_4bit: false
 full_finetuning: false
+cache_dir: "/home/uet/cuongdam/S2T/gemma4/hf_models/gemma-4-E2B-it"
 
 csv_path:
   - "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/train_split.csv"
@@ -12,19 +13,23 @@ audio_col: "Audio_path"
 vie_col: "Tiếng Việt"
 eng_col: "Tiếng Anh"
 
+max_audio_length: 45.0
 target_sample_rate: 16000
 
-per_device_train_batch_size: 4
-gradient_accumulation_steps: 4
-max_steps: 2000
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 8
+max_steps: 12000
+num_train_epochs: 6.0
 learning_rate: 2.0e-5
-warmup_ratio: 0.03
+audio_encoder_lr_scale: 0.01
+warmup_ratio: 0.05
 weight_decay: 0.001
+max_grad_norm: 1.0
 lr_scheduler_type: "cosine"
-logging_steps: 10
-save_steps: 200
+logging_steps: 1
+save_steps: 500
 save_total_limit: 2
-optim: "adamw"
+optim: "adamw_torch"
 seed: 3407
 report_to: "wandb"
 wandb:
@@ -33,15 +38,17 @@ wandb:
 
 output_dir: "./outputs"
 run_name: "gemma4-s2t"
+gradient_checkpointing: false
+debug_steps: 3
 
-eval_csv_path: "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/test_split_unique.csv"
-eval_steps: 200
-per_device_eval_batch_size: 4
+eval_csv_path: "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/val_split.csv"
+eval_steps: 500
+per_device_eval_batch_size: 8
 
-lora_lm_after_pct: 50
-lora_r: 16
-lora_alpha: 32
-lora_dropout: 0.0
+lora_lm_after_pct: 60
+lora_r: 8
+lora_alpha: 16
+lora_dropout: 0.05
 lora_target_modules:
   - "q_proj"
   - "k_proj"
@@ -50,6 +57,8 @@ lora_target_modules:
   - "gate_proj"
   - "up_proj"
   - "down_proj"
+
+enable_kd: false
 kd_temperature: 1.0
 kd_alpha: 0.5
 

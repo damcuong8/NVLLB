@@ -1,0 +1,27 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Này, con này. Dạ. Thế cái quạt ở phòng của con nó bị hỏng, mẹ con mang ra quán cửa chú Tuấn ở cuối ngõ sửa, con nhớ ra lấy về nhé. Quạt ở phòng con bị hỏng à? Ừ, bố mà không nói, con cũng không nhớ đâu. Thế mà vừa nãy mình nói với mẹ chẳng ra gì, đúng là chỉ có mỗi mẹ mới quan tâm đến mình thôi, không biết mình có hơi nặng lời với mẹ không nhỉ? Này, Thân ơi? Dạ. Bố thấy mặt con đần lắm, con lẩm bẩm cái gì đây.
+1: Vừa nãy con có hơi nặng lời với mẹ, không biết mẹ có giận con không? Thế à? Mẹ con tính khí thế thôi, nhưng không có gì đâu, tí bà ấy lại quên, có cái gì đâu. Vâng ạ. Vâng. Vâng ạ.
+2: Anh Thân. Ngọc, em vào đây, ngồi xuống. Anh nhắn cho em cái gì mà em đọc không hiểu. Em cứ bỏ điện thoại ra, em đọc lại đi.
+3: Ngọc ơi, em giúp anh dạy mẹ anh cách pha trà hoa nhài, nhưng nhớ giữ bí mật, đừng nói cho mẹ anh biết là em dạy mẹ anh cách pha trà hoa nhài là do anh nhờ em. Em vẫn chưa hiểu à? Hỏi hoài à.
+4: Khổ quá, chẳng là anh nhớ làm mẹ anh buồn, nhưng anh ngại xin lỗi mẹ anh, nên anh mới nhờ em sang để giúp anh. Em có giúp được anh không? Thì em giúp được, nhưng anh làm như thế thì làm sao bác biết được đây là tấm lòng của anh. Anh giữ bí mật rồi mà. Chuyện đấy cứ để tính sau đi, miễn sao mẹ em vui là được. Em giúp anh nhé. Để em nghĩ cách nhé. Thế em uống nước đi, để anh rót nước cho em.
+5: Con trai người ta chăm sóc mẹ thế kia, đấy đấy. Ui giời, mẹ về là chăm sóc mẹ ngay cơ, chả bù cho cái thằng Thân nhà mình, chán thật. Cháu chào cô. Ngọc đây à, con đi đâu mà tay xách nách mang thế cháu? Cháu có một ít hoa nhài và một ít trà, cháu mang sang gửi cô mình thử nghiệm làm trà hoa nhài. Ướp trà hoa nhài à? Vâng. Thế hả? Cháu có nghe ngóng tin nói rằng, cô đang định học cách ướp trà hoa nhài. À, nguồn tin nội bộ chứ gì?
+6: Ôi dồi, là gì nguồn tin ở đâu, cô thừa biết nhé, nhưng cô đang rất bực mình, đây cháu xem? Sao thế cô?
+7: Thôi được rồi, chuyện đấy cô sẽ nói chuyện với cháu sau, còn bây giờ cách ướp trà hoa nhài này, bác Dân, rồi khách ở quán muốn thay đổi hương vị trà, chính vì thế, cô mới muốn học. Thế Ngọc có biết làm không? Cháu biết ạ, thật ra, hồi trước cháu cũng có ý định mở quán nước, nên cháu có đi học qua vài cách để ướp trà hoa. Biết đâu bây giờ lại có lúc dùng, thế bây giờ mình bắt đầu triển khai luôn cô nhé. Phải từ từ nhẹ, chậm chậm nhẹ, để cô Tình còn ghi, mới nhớ được, chứ còn đầu óc già rồi, không thể nhớ được đâu nhé. Dạ. Ừ, nào bắt đầu, cháu chia sẻ đi.
+8: Dạ, bước 1, cô dùng một cái chậu, hoặc là một dụng cụ gì đây có thể đựng trà, cô phủ một lớp giấy chống thấm, rồi cô để một lớp hoa nhài, rồi trải một lớp trà. Rồi cô cứ làm đi làm lại cho đến khi hết, công đoạn này gọi là dệt trà. Dệt trà. Sau đây, cô lại dùng giấy chống thấm cô đậy lên thật kín, rồi tiến hành ủ trà, sau khoảng 10 - 12 tiếng, lúc này, trà đã hấp thu hết hương hoa nhài.
+9: Cánh hoa nhài lại bắt đầu chuyển sang màu trong suốt. Lúc này cô tiến hành tách hoa ra khỏi trà. Công đoạn này gọi là tách hương. Bước này gọi là tách hương. Sau đó, cô lại cho trà đã tách vào chum để giữ cả hương nhài và hương trà. Công đoạn này gọi là nhuận hương.
+10: Có thể tiếp từ 7 - 10 ngày, phụ thuộc vào thời tiết và không khí cô ạ. 7 - 10 ngày, tiếp theo là cái gì nữa hả cháu? Dạ, sau 7 - 10 ngày, cô lại đem trà ra, cô kiểm tra lại. Nếu như trà không đạt, cô sẽ phải xả hương và đem ra ướp lại, rồi đem ủ tiếp 7 - 10 ngày nữa. Ủ cũng cầu kỳ phết nhỉ? Vâng, xong rồi, cô cứ ướp trà, lặp đi lặp lại cho đến khi trà đạt thì sấy khô, rồi lại tiếp tục ủ thêm 3 ngày là có thể dùng được ạ.
+11: Nhưng cô hỏi thêm nhé, thành phẩm như thế nào thì gọi là đạt chuẩn? Cô cứ hiểu là, khi trà ướp xong là phải có mùi hương hoa nhài nhẹ nhàng, không được nồng gắt. Trà vẫn phải giữ được vị chát dịu và hậu ngọt sâu. Khi uống sẽ dễ lại hồi hương, tức là khi mình uống vào và thở ra thì vẫn có thể cảm nhận được hương thơm nhã của trà đã đạt yêu cầu đấy ạ.
+12: Cảm ơn Ngọc nhé, cô sẽ làm theo các bước của cháu chỉ nhé, đạt chuẩn một cái là cô sẽ đưa cháu thưởng thức. Dạ.
+---
+Output (only the JSON object, nothing else):

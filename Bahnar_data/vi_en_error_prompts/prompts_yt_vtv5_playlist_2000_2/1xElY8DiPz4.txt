@@ -1,0 +1,39 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Nhà sàn của người Thái là biểu tượng của sự hài hòa giữa đất trời và thiên nhiên. Những ngôi nhà sàn của dân tộc Thái Đen ở Điện Biên thường nép mình bên sườn núi, hay dọc theo con suối, tạo thành hình ảnh đẹp của núi rừng Tây Bắc. Ở mỗi ngôi nhà, từ kiến trúc cho đến các đồ vật đều thể hiện văn hóa tâm linh của bà con dân tộc Thái.
+1: Dù cuộc sống có thay đổi, đồng bào Thái nơi đây vẫn đang giữ gìn lối sống, sinh hoạt quây quần, ấm cúng bên ngôi nhà sàn truyền thống đã gắn liền với quá trình hình thành và phát triển của dân tộc.
+2: Những ngôi nhà sàn truyền thống ra đời, gắn bó với đời sống đồng bào Thái hàng nghìn năm, giúp họ tồn tại, phát triển và tạo nên nếp sống, nét văn hóa đặc trưng riêng, đơn sơ nhưng trang nhã, chịu được những điều kiện khắc nghiệt của thiên nhiên.
+3: Trước đây, đời sống người dân khó khăn, nên nhà sàn của người Thái thường làm đơn giản, chôn cột, lợp tranh, thủng bằng tre, nứa. Sau giải phóng Điện Biên Phủ, người dân dần có cuộc sống ổn định, nên đã dựng lại những căn nhà sàn chắc chắn hơn, mái được lợp ngói, tôn, thùng ván. Nhà sàn thường có 3 - 5 gian, trước kia một số gia đình có điều kiện, đông người, thì làm nhà 7 gian.
+4: Nhà sàn 5 gian thường có 6 cột cái và 16 cột quân. Trong nhà dành cho sinh hoạt gia đình và tiếp khách, gầm sàn dùng để đựng công cụ sản xuất hoặc các nông sản, gỗ, củi. Cầu thang được làm 5-7-9 hoặc 11 bậc.
+5: Đối với dân tộc Thái, từ thời ông cha truyền lại rằng, nếu làm bậc cầu thang cho người đã chết thì làm bậc chẵn, còn người sống thì làm số bậc lẻ. Nếu làm số bậc chẵn thì sai với ý nghĩa tâm linh, gia đình sẽ gặp xui xẻo, ốm đau. Vì vậy, cho đến nay, dân tộc Thái vẫn thực hiện nghiêm túc theo quan niệm này.
+6: Theo quan niệm, người Thái rất coi trọng nơi dựng nhà, hướng nhà phải tựa lưng vào núi, hướng ra cánh đồng, hoặc sông, suối để ngôi nhà được hài hòa với thiên nhiên. Đặc biệt là phải gần nguồn nước.
+7: Ngày xưa, người Thái làm nhà chỉ chôn cột xuống đất, sau đó mới biết làm nhà sàn kê tầng. Những tầng kệ đó không phải có sẵn như bây giờ, phải nhờ anh em họ hàng vào suối nước tìm hòn đá nào có thể sử dụng kê được. Nhà chỉ làm xà xiên, nhưng bây giờ cuộc sống thay đổi chuyển sang làm mộng.
+8: Bản Mường Khai, xã Địch Mộng có 10 hộ dân, trong đó có 8 hộ đồng bào Khơ Mú.
+9: Để làm được ngôi nhà sàn ưng ý, người Thái phải chọn loại gỗ tốt để dựng nhà. Các mẫu nối được buộc bằng dây chằng, thắt nút khá công phu và tinh xảo.
+10: Ngày xưa, người Thái làm hai đầu hồi khum, như lưng con rùa, sử dụng vỏ cây buộc, lợp tranh và ván sàn được làm bằng tre. Nếu người nào cẩn thận hơn thì lấy gỗ chắc hơn, thường mọi người chỉ lấy gỗ bình thường làm nhà nên không bền.
+11: Ngày nay, cuộc sống hiện đại hơn, bà con không sử dụng các vỏ cây để buộc nứa, thay vào đó là dây thép hoặc đóng đinh. Khi làm nhà để nối cột kèo, người Kinh thường lắp mộng, còn nhà sàn người Thái sử dụng những đòn dấm xuyên suốt qua các cột. Kiến trúc nhà sàn của người Thái nhìn đơn giản, nhưng rất chắc chắn.
+12: Hai bên đầu nóc của mỗi ngôi nhà đều được trang trí "khau cút", đó là 2 thanh gỗ được trang trí bắt chéo nhau trên đòn nóc. Người Thái có câu: "Khau cút" vê vân sen, đầu kéo vê vân ên, mái nhà xen bằng tranh.
+13: Từ xưa, người Thái chúng tôi thường lấy tấm ván làm khau cút vắt chéo nhau thành hình chữ X trên đòn nóc. Có nhà thì làm chùm 4 hoa, có nhà thì 8 hoa.
+14: Theo quan niệm các cụ truyền lại, thứ nhất là để cho đẹp, tránh gió, thứ 2 để xua đuổi tà ma.
+15: Hai đầu hồi khum khum như mai rùa, gắn với truyền thuyết về thuở khai thiên lập địa, thần rùa (Pua tẩu) dạy cho người Thái biết cách làm nhà theo hình rùa đứng.
+16: Nhà sàn người Thái bao giờ cũng có hai cầu thang, "Tang chan" và "Tang quan". "Tang chan" ở cuối nhà, bên trái dành cho phụ nữ lên xuống, "Tang quan" ở đầu nhà dành cho đàn ông. (Chan) là phần sàn nhà được nối dài ra ngoài trời.
+17: Đây là nơi các mẹ, các chị, các em thường ngồi chơi lúc nhàn rỗi, thêu thùa. Nhà sàn của người Thái cổ có hai bếp lửa. Bếp lửa phía “tang quan” dành cho đàn ông, phụ nữ không được đến khu vực này, trừ một số trường hợp đặc biệt. Nơi đây có gian thờ tổ tiên gọi là (hồng hóng) và cột thiêng (sau hè).
+18: Bếp ở phía “tang chan” dành cho nữ giới và những công việc nội trợ. Giữa núi rừng trùng điệp, bếp lửa hồng trên nhà sàn như trái tim hồng, sưởi ấm và nuôi dưỡng cả vẻ vật chất và tình thân cho mỗi con người.
+19: Hiện nay, đời sống xã hội thay đổi, mọi người thường chỉ làm một bếp chính để phục vụ cho việc nấu nướng, sinh hoạt. Người Thái thường có câu: Nhà tốt dựng nơi cao ráo, nhà đẹp dựng giữa muông, gió to thổi không xéo, bão lớn không lay động.
+20: Ngày xưa người Thái làm 2 bếp lửa, một bếp phía dưới dành cho phụ nữ, còn một bếp phía tang quan dành cho đàn ông và để tiếp khách là đàn ông. Ngoài ra, khi mới lên nhà mới người Thái thường mang cái cày để gác gian thờ, với mong muốn mùa màng bội thu.
+21: Nhà sàn của người Thái là nơi hội tụ của những giá trị về vật chất, tinh thần, chứng kiến buồn vui của bao thế hệ, để mỗi người hiểu thêm về quá khứ, hiện tại và tương lai, trân trọng nâng niu những tài sản vô giá.
+22: Hiện nay, cuộc sống đã thay đổi, những ngôi nhà sàn bê tông được thay thế cho những ngôi nhà sàn làm bằng gỗ. Những cấu trúc của ngôi nhà sàn truyền thống vẫn không thay đổi, người Thái vẫn giữ nguyên được nét nhà sàn xưa.
+23: Trước tôi làm nhà sàn, nhưng quá trình mưa nắng đã bị mối mọt, trong khi đó gỗ ngày càng khan hiếm, nay tôi mới làm nhà bằng bê tông cốt thép. Nhà bê tông giá rẻ hơn so với gỗ, nhưng nó lại chắc chắn hơn, bền hơn, chính vì thế tôi mới làm nhà sàn bê tông này.
+24: Những ngôi nhà sàn bình dị nằm quanh tụ ven suối, hay chân đồi, tất cả đã tạo nên một khung cảnh sơn thủy hữu tình, đặc trưng của dân tộc Thái ở Điện Biên. Dù cuộc sống có thay đổi, đồng bào Thái vẫn ăn cơm nếp, mặc trang phục dân tộc và ở nhà sàn. Bên cạnh đó, đồng bào Thái nơi đây luôn giữ gìn lối sống, sinh hoạt quây quần, ấm cúng bên ngôi nhà sàn truyền thống đã gắn liền với quá trình hình thành và phát triển của dân tộc.
+---
+Output (only the JSON array, nothing else):

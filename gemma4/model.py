@@ -9,22 +9,30 @@ from dataset import DEFAULT_SYSTEM_PROMPT
 @dataclass
 class ModelLoadConfig:
     model_name: str = "unsloth/gemma-4-E2B-it"
-    dtype: str | None = None
+    dtype: str | torch.dtype | None = torch.bfloat16
     max_seq_length: int = 8192
     load_in_4bit: bool = False
     full_finetuning: bool = False
     token: str | None = None
+    cache_dir: str | None = None
 
 
 def load_base_model(config: ModelLoadConfig):
     """Load Gemma4 model + processor through Unsloth."""
+    import os
+    os.environ["UNSLOTH_ENABLE_LOGGING"] = "0"
+    
+    dtype = getattr(torch, config.dtype) if isinstance(config.dtype, str) else config.dtype
     model, processor = FastModel.from_pretrained(
         model_name=config.model_name,
-        dtype=config.dtype,
+        dtype=dtype,
         max_seq_length=config.max_seq_length,
         load_in_4bit=config.load_in_4bit,
         full_finetuning=config.full_finetuning,
         token=config.token,
+        cache_dir=config.cache_dir,
+        local_files_only=True,
+        attn_implementation="sdpa",
     )
     return model, processor
 

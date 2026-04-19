@@ -1,0 +1,31 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Thưa quý vị và bà con! Với những tiềm năng, lợi thế sẵn có, mấy năm gần đây, làng Mơ Hra - Đáp, xã Kông Long Khươl, huyện Kbang, tỉnh Gia Lai được chọn là địa điểm bảo tồn và phát huy bản sắc văn hoá truyền thống của người Bahnar để hình thành sản phẩm OCOP về du lịch cộng đồng.
+1: Làng Mơ Hra - Đáp, xã Kông Long Khươl hiện có 226 hộ với hơn 90% là đồng bào dân tộc Bahnar. Nơi đây còn lưu giữ nhiều nét văn hóa độc đáo của người Bahnar. Chính vì vậy, từ năm 2023, huyện Kbang đã chọn làng Mơ Hra - Đáp triển khai thực hiện đề án phát triển sản phẩm OCOP về du lịch cộng đồng.
+2: Mục tiêu của chương trình là thí điểm xây dựng mô hình du lịch cộng đồng theo hướng phát triển du lịch cộng đồng trong khuôn khổ Chương trình mục tiêu quốc gia xây dựng nông thôn mới giai đoạn 2021-2025, với nội dung mỗi xã một sản phẩm (OCOP).
+3: Từ những nội dung cốt lõi như bảo tồn và phát huy bản sắc văn hóa truyền thống của người Bahnar, triển khai các sản phẩm du lịch gắn với đời sống văn hóa và cảnh quan thiên nhiên của làng; quảng bá điểm đến, làng nghề truyền thống; đi du lịch cộng đồng; dịch vụ lưu trú... được kỳ vọng sẽ đưa Mơ H'Ra - Đáp trở thành điểm đến du lịch hấp dẫn, xứng tầm tiềm năng 03 sao nâng cao.
+4: Chúng ta chọn làng Mơ Hra - Đáp để đầu tư, xây dựng vì ở đây người dân còn giữ được những nét văn hóa truyền thống của đồng bào Bahnar. Thứ hai là cồng chiêng vẫn được bảo tồn, lưu giữ từ đời này qua đời khác. Vì vậy chúng tôi chọn địa điểm này để thu hút du khách đến trải nghiệm, khám phá nét văn hóa đặc sắc của bà con Bahnar nơi đây.
+5: Theo khảo sát, di sản văn hóa tại làng Mơ Hra - Đáp hiện có 02 bộ cồng chiêng tập thể và 46 bộ cồng chiêng còn lại được lưu giữ ở các hộ gia đình.
+6: Trong đó, duy trì được 02 đội cồng chiêng với hơn 75 thành viên từ 9 đến 15 tuổi; 03 già làng truyền dạy cồng chiêng; 02 nghệ nhân giỏi trong lĩnh vực bảo tồn di sản văn hóa phi vật thể; 130 phụ nữ thực hành nghề dệt thổ cẩm truyền thống; 100 người đan lát các loại nhạc cụ... Đây là những thế mạnh và lợi thế để làng có thể phục vụ du khách khi đến tham quan, trải nghiệm.
+7: Thực hiện Đề án phát triển sản phẩm OCOP về du lịch cộng đồng tại làng Mơ Hra - Đáp, xã Kông Long Khươl trong năm 2024, làng Mơ Hra - Đáp khôi phục 3 lễ hội truyền thống gồm: Lễ mừng lúa mới, Lễ bỏ mả và Lễ cúng nhà rông mới; đồng thời tổ chức lại lớp 340 lượt người dân được tập huấn về cách làm các dịch vụ truyền thống để phục vụ khách du lịch.
+8: Mới đây, hơn 250 người dân tại làng Mơ Hra - Đáp đã cùng nhau di dời, chỉnh trang lại khu vực Đền thờ Yang Núa và Nghĩa trang Minh Lê, một lễ hội truyền thống quan trọng, thể hiện tình cảm về sinh tử, lòng tôn kính đối với ông bà, cha mẹ của người Bahnar.
+9: Trong chương trình phục dựng lễ hội này, chúng tôi hướng đến những vị tiên nhân đã có công mở đất lập làng và cầu mong mang đến cuộc sống ấm no, hạnh phúc, đủ đầy cho dân làng. Và chúng tôi rất vui mừng khi thấy người dân tích cực hưởng ứng đan lát, dệt vải, luyện tập cồng chiêng và chuẩn bị các vật dụng cần thiết cho lễ hội.
+10: Tôi rất vui khi được tham gia lễ hội này, mình được mặc trang phục truyền thống của dân tộc mình. Chúng tôi sẽ đoàn kết, hết lòng vì lợi ích chung.
+11: Tích cực tham gia các lễ hội truyền thống và cảm thấy rất vui khi được góp một phần nhỏ bé của mình vào sự thành công chung của lễ hội, của tuổi trẻ chúng em. Qua đó có thể khẳng định rằng: Khi đến với những nét đẹp văn hóa truyền thống thì lớp trẻ sẽ cảm thấy phấn khích và hào hứng.
+12: Việc truyền dạy cho thế hệ trẻ là việc làm không dễ dàng, địa phương đã tốn rất nhiều thời gian và công sức. Hàng năm chúng tôi tổ chức liên hoan cồng chiêng để tạo điều kiện cho lớp trẻ theo học, truyền dạy cho thế hệ sau không bị mai một. Làng nào cũng có từ 1 đến 2 đội cồng chiêng tốt, những năm gần đây có cả đội cồng chiêng nữ nữa.
+13: Sau khi làng Mơ Hra - Đáp trở thành Làng du lịch cộng đồng, với những lễ hội được khôi phục thì địa phương chúng tôi rất phấn khởi, mong muốn khai thác du lịch, tạo thu nhập cho bà con.
+14: Làng Mơ Hra - Đáp đã khai thác hiệu quả tiềm năng du lịch, tạo thêm việc làm và tăng thu nhập cho người dân, thúc đẩy phát triển kinh tế của xã.
+15: Đến với làng Mơ Hra - Đáp, xã Kông Long Khươl hôm nay du khách như được trở về một miền di sản. Nơi những người dân vẫn ngày ngày gìn giữ và trao truyền văn hóa cho thế hệ trẻ. Khi có khách đến làng để tìm hiểu về văn hóa truyền thống của đồng bào Bahnar, bà con sẽ dẫn khách về với những nếp nhà sàn cổ kính. Ở đó, có những nghệ nhân đã nhiều năm bám bản, bền bỉ bảo tồn văn hóa dân tộc thông qua việc dệt thổ cẩm, hay những điệu hát đối đáp mộc mạc, sâu lắng, kết nối tâm hồn con người...
+16: Chúng ta hãy cùng nhau dệt vải, tạo thành tấm áo thổ cẩm của dân tộc! Chúng ta dùng đan lát truyền thống của cha ông, đã gìn giữ bao đời! Chúng ta muốn có áo đẹp, thì phải chăm luyện tập! Chúng ta hãy cùng nhau gầy dựng phong trào, làm du lịch để cuộc đời ấm no!
+---
+Output (only the JSON array, nothing else):

@@ -1,0 +1,29 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: -Ông làm như triệu view dễ lắm. -Thật mà, em vừa xem clip người ta quay đây. Chỉ có cảnh làng quê, ngồi ăn cơm rau muống, thế là được triệu view. Anh đây ăn rau muống cả chục năm rồi có thấy triệu view gì đâu? Chân anh thắt, khác nhau dây anh ạ. Quan trọng là anh phải quay clip rồi dựng lên, thêm nhạc, thêm hiệu ứng thì mới có triệu view được. -Anh hiểu không? -Thế à?
+1: Vâng, làm thử đi anh, anh tin em, anh em mình có thiếu cái gì đâu. Có ao, có vườn, có trang trại, chỉ thiếu mỗi hai trái tim lứa nghe đây nhiệt huyết thôi. -Được, chú nói nghe ngọt tai đấy. -Vâng.
+2: -Thử nhé? Vào việc luôn chứ còn gì nữa. Chốt luôn.
+3: Đây là chuối, đặc sản của làng em. Mọi người thấy chuối làng em như thế nào, có đẹp không ạ? Quá đẹp luôn. Anh nói như thế thì em cũng không xem, anh phải nói chuyện sao cho văn thơ lai láng, vì dù: Quê tôi khung cảnh bình dị, chuối vàng như nắng mùa thu. Anh hiểu không?
+4: -À, quê tôi... Gì nữa? -Khung cảnh bình dị. -Quê tôi khung cảnh bình dị, nắng vàng như chuối mùa thu. -Đúng rồi. -Chú nhìn này, anh zoom lên thấy buồng chuối toàn ruồi thôi. -Anh quay clip vất vả nhỉ? -Toát hết cả mồ hôi đây này, thôi, không quay nữa.
+5: Anh quay cho em clip mukbang. -Quay clip mukbang à? -Vâng. -Mukbang gì? -Đây, anh biết đây là cái gì không? -Muối chứ gì. -Anh biết muối để làm gì không? -Muối để chấm. -Chấm cái gì? -Không biết.
+6: -Chấm sung.
+7: -Chú dính nhỉ? Nghĩ content được đấy. -Đương nhiên anh. -Cái này quay lên không được xu hướng. -Ô, sao lại không xu hướng? Chả hiểu sao nghĩ mukbang sung. Sao không nghĩ các món khác như những món quê hương, ví dụ có thể nấu canh rau ngót với thịt, mồng tơi nấu với cua, cho thêm tí cà nữa thì ngon hết nước chấm. -Ngon đấy. -Quá ngon luôn. Nhưng em thích ăn sung.
+8: Thôi, anh bảo chú nhé, nếu chú vẫn nghĩ như thế thì chú về nhà, nuôi cá và trồng thêm rau nhé. -Trồng rau à? -Ừ. -Rau gì? -Anh vừa nói rồi đây, trồng rau ngót hoặc rau mồng tơi, trồng rau ngót cho dễ. -Dễ thật không anh? -Dễ thật. -Trồng kiểu gì hả anh? -Chú không biết trồng à? -Em không.
+9: -Anh Hoàng Anh. -Cậu Thần à? -Dạ vâng. -Hôm nay tìm tôi có việc gì đây?
+10: Em muốn hỏi anh về cách trồng rau ngót anh ạ, em đang không biết trồng như nào. Đơn giản thôi, trước khi trồng bất kỳ rau gì phải bắt đầu từ việc chọn giống. Đối với rau ngót, cậu phải chọn cành tẻ, đường kính chỉ bằng chiếc đũa. Thứ hai, cành phải có mắt mầm rõ, lá xanh đậm, không sâu bệnh. Thứ ba, cắt đoạn hom dài 20-25cm, bỏ lá dưới, chỉ để 2-3 lá ở trên cùng thôi.
+11: -Thế còn về đất ạ? -Rau ngót ưa đất giàu dinh dưỡng, dễ thoát nước. Vì vậy, cậu dùng đất thịt nhẹ hoặc đất pha cát là lý tưởng nhất, trộn thêm phân chuồng hoai mục, vôi bột sẽ làm đất sạch mầm bệnh, thế thôi. Đơn giản anh ạ, cái này em làm được. Sao rau ngót nhà anh cứ xanh mướt mườn mượt nhỉ? Anh làm cách nào thế ạ? Cũng không có gì nhiều, thỉnh thoảng, cậu tưới nước vo gạo hoặc nước ngâm đậu xanh sẽ giúp lá cây xanh bóng, trộn thêm với phân chuồng hoai, tưới thẳng ở gốc sẽ giúp cây khỏe và sạch mầm bệnh.
+12: Đơn giản anh nhỉ? Được anh chỉ tận tình như này, em chắc chắn sẽ thành công. -Không có gì đâu. -Cảm ơn anh. -Ừ không có gì. -Em về nhé, em chào anh ạ.
+13: -Anh ơi, clip rau ngót được triệu view này. -Mày lại trêu anh đúng không? -Trêu cái gì, đây này. Anh xem đây này. -Ngon, được đây!
+14: -Bình tĩnh. -Rơi cả mũ. -Anh thấy không? Người ta còn comment đầy này, anh đọc đi. -Đã đẹp trai lại còn chăm chỉ, được, content hay đây. Em đã bảo rồi, càng chân thật thì càng chạm đến trái tim của khán giả, anh hiểu không? -Ừ, cũng đúng.
+---
+Output (only the JSON object, nothing else):

@@ -1,0 +1,40 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Kính chào quý vị và các bạn! Mời quý vị và các bạn theo dõi Chương trình tiếng Bahnar của Đài Truyền hình Việt Nam.
+1: Thưa quý vị và các bạn! Cao Bằng là vùng đất có bề dày lịch sử văn hóa truyền thống lâu đời, với nhiều dân tộc anh em cùng sinh sống tạo nên một bức tranh văn hóa dân tộc đa sắc màu. Mỗi dân tộc có một bản sắc văn hóa riêng biệt, trong đó có dân tộc Tày.
+2: Bản của người Tày thường ở chân núi hay ven suối. Tên bản thường gọi theo tên đồi núi, đồng ruộng, khúc sông. Mỗi bản có từ 15 - 20 nóc nhà. Bản lớn chia ra nhiều xóm nhỏ. Tuy cuộc sống hiện đại đã có nhiều thay đổi, những người Tày vẫn giữ được nét văn hóa riêng mang đậm bản sắc dân tộc, kết tinh nên những giá trị nhân văn cao đẹp.
+3: Là một thị trấn vùng biên, nơi trước đây được coi là đèo cao hút gió, giờ cũng đã thành một thị trấn sầm uất. Những tòa nhà cao tầng mọc lên san sát bám dọc hai bên đường trải nhựa. Màu sắc của cuộc sống mưu sinh hiện đại đã phủ đầy phố xá. Chủ nhân của những tòa nhà ấy chủ yếu là người Tày. Trong không gian sống của họ, những giá trị văn hoá truyền thống xuất hiện ở những mảnh ghép vụn vặt.
+4: Đây là hình ảnh của một buổi chợ phiên. Cái mà người ta nói là dẫu ấm miền xuôi, là hiện đại đã tràn ngập. Sắc áo chàm chỉ còn rơi rớt đâu đó ở vành khăn. Những sản vật truyền thống chỉ còn nhuốm đúng ở những góc nhỏ của khu chợ, phần còn lại nhường chỗ cho những màu xanh, đỏ rộn ràng trong tiếng loa đài.
+5: Chúng tôi, những người làm bộ phim này đang cố gắng ghi lại những khuôn hình lốm đốm, hy vọng đó là những mảnh ghép văn hoá, vội vàng lưu giữ khi nó kịp còn hay kịp mất trước con lốc của thời gian. Vì thế chúng tôi quyết định đi tới những bản làng, điểm đến của những sản vật, nơi khởi nguồn của những mảnh ghép lốm đốm, cho dù nó có nằm sâu trong núi.
+6: Những con đường xi măng, những đường dây điện lưới đã vẽ nên một nét mới, hoàn toàn khác cho các bản Tày.
+7: Nó cũng thắp sáng và đánh thức những bản Tày này sau nhiều năm dài. Khi đó những bản Tày gắn liền với ký ức về một vùng heo hút, sâu trong rừng xanh núi thẳm. Những ký ức về bản làng đó giờ chỉ còn trong tâm trí của những người già, ít cũng phải xấp xỉ ngoài 60 tuổi.
+8: Những bản Tày ngày ấy sống với bao điều kiêng kỵ, bùa chú dân khắp nơi theo lời dặn của các thầy Mần.
+9: Những ít nhất bùa chú cũng đã có tác dụng làm yên gió bão trong lòng người suốt nhiều thập kỉ. Nó dặn người ta không được làm cái này, không được chặt cây khác, phần lớn là hướng tới tính thiện.
+10: Theo thời gian, những bùa chú ấy mất đi, nhưng những bí mật thực thực hư hư của nó vẫn làm tò mò cho những ai muốn tìm hiểu về quá khứ bí ẩn của những bản làng Tày.
+11: Yếu tố lập làng của người Tày thường có 3 yếu tố. Yếu tố đầu tiên là nguồn nước. Yếu tố thứ 2 là phải có đất bằng phẳng và có ruộng nước. Làng người Tày phải dựa vào sườn núi. Ngày xưa trên núi, đồi phải có rừng. Phía sau mà không có rừng là không ổn. Vì thế, bao giờ cũng có thế kiềng: nước, ruộng, rừng hoặc đồi luôn luôn chi phối.
+12: Trong văn hoá tín ngưỡng người Tày, nước gần như yếu tố hàng đầu. Vì thế, vị trí khi chọn lập làng của người Tày bao giờ cũng liên quan đến nước.
+13: Cách trung tâm bản không bao xa, chính là mỏ nước của bản Tày cổ 100 tuổi này. Với người Tày, mỏ nước chính là thần hộ mệnh của dân làng. Đây cũng là nguồn nước dùng cho mọi sinh hoạt thường ngày. Là chỗ để người dân gặp nhau trò chuyện vui vẻ sau mỗi buổi đồng áng. Vì thế, mỏ nước vừa có giá trị cuộc sống, vừa có giá trị tinh thần. Để bảo vệ nguồn nước, người Tày đã làm thiêng cho mỏ nước.
+14: Bên cạnh mỏ nước, người Tày lập một miếu thờ. Người dân lấy nước từ mỏ nước lên đây làm lễ. Ngày 30 Tết nhà nhà ra mỏ nước để lấy nước về dâng tổ tiên nhà mình. Vì thế, mỏ nước này được coi là gắn với sinh mệnh trong các bản làng.
+15: Bên cạnh miếu thờ, người làng còn giữ 1 cây thiêng, thường là 1 cây có thụ rất to. Người dân không ai dám phạm tới cây này. Dân làng giáo dục nhau bằng câu tục ngữ được dịch là: “Núi rừng sinh mỏ nước, mỏ nước nuôi người lớn khôn”.
+16: Mỗi làng có 1 cái mỏ nước. Nước từ trong nguồn ào ạt chảy ra, đó là mỏ thiêng. Mỏ nước ở mỗi làng có rất nhiều huyền thoại, sự tích về quyền năng của các vị thần nơi ấy. Một mỏ nước thiêng sẽ được ứng xử tốt để phù hộ cho cả làng. Nó được coi như vận mệnh của cả làng.
+17: Nếu ứng xử không tốt nó sẽ ảnh hưởng tới vận mệnh của cả làng. Vì thế, người Tày rất có ý thức bảo vệ bản làng của mình. Họ không bao giờ chặt rừng đầu nguồn để bảo vệ nguồn nước bền vững. Nhờ có nguồn nước này, người Tày mới có thể trồng được lúa nước. Dòng nước thiêng đó đã làm xanh những thửa ruộng đẹp như tranh vẽ, tô điểm cho những bản làng vốn bình yên và đầm ấm của họ suốt nhiều năm qua.
+18: Người Tày có đặc điểm rất đáng nhớ trong một ngôi làng, đó là tính làng nghĩa xóm. Người ta sống rất ôn hoà, hiền lành cuộc sống thực sự êm đềm. Người Tày có câu “Giọt gianh rơi vào chỗ nào thì anh em ở đó” tình làng nghĩa xóm nó thân thiết như vậy. Hôm nay gia đình nhà bà Triệu Thị Dung, xã Ngọc Khê, huyện Trùng Khánh, tỉnh Cao Bằng có việc đám. Rất đông bà con trong thôn đã đến chơi.
+19: Nhà tôi có việc, thực lòng muốn nhờ Hội Bản giúp. Nhờ mẹ Diễm nấu xôi giúp, nhờ mẹ Câu luộc gà. Việc bếp nhiều, nhờ các bà, các bà giúp.
+20: Người Tày chúng tôi coi Hội Bản rất quan trọng, vẫn như một sợi dây vô hình gắn kết mọi người. Làng mà không có Hội Bản thì không phải là bản của người Tày. Dù là một bản có nhiều nhà hay ít nhà, Hội Bản gắn kết mọi người trong làng, tương trợ lẫn nhau, việc lớn việc nhỏ Hội Bản đều ra tay giúp đỡ.
+21: Nhà người Tày được sắp xếp san sát nhau gần như không có hàng rào phân cách. Những câu ví von của người Tày như: “Mười anh em đường xa không bằng người sát đầu cầu thang” đã được truyền từ đời này sang đời khác. Hiện nay, người Tày vẫn sinh sống trong các bản làng của mình với tập tục này, một tập tục tạo nên giá trị thiêng liêng chỉ riêng có trong các bản làng.
+22: Núi ôm đất, đất ôm người. Người Tày yêu mảnh đất của mình, nơi có bản làng nuôi sống và gắn bó tình cảm với họ. Vì thế, ngay từ khi sinh ra, những đứa trẻ người Tày đã được dạy phải bảo vệ bản làng thân yêu.
+23: Ru em, em ngủ cho ngoan. Mẹ ra đồng, mẹ bắt muỗm, mẹ bắt cá, mẹ về mắm cám cho con ăn. Con ăn con lớn, trưởng thành là một chàng trai, rồi con có trách nhiệm giữ bản con nhé.
+24: Chợ luôn ở trung tâm của mỗi làng. Bản thân phiên chợ như là một sự kiện, một điều không ai muốn bỏ lỡ dù đến chợ cũng không dễ mua gì. Dù ít dù nhiều chợ vẫn là nơi còn gọi lại nhiều những nét của ngày xưa nhất. Ở bất cứ một bản làng nào, bất cứ một nơi nào trên thế giới, khi mọi người không phân biệt sang hèn, đều đến chợ để mua bán, dừng lại và nói chuyện, giao lưu với cộng đồng.
+25: Chúng tôi nghĩ, chúng ta có thể mất những giá trị này trong kỉ nguyên số, giao lưu trên mạng và bán hàng online. Đó cũng là lý do để chúng tôi vội vàng đi, vội vàng ghi chép, vội vàng lưu lại những thước phim này.
+---
+Output (only the JSON object, nothing else):

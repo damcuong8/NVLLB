@@ -1,0 +1,30 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Ngồi bên bếp lửa trong ngôi nhà sàn giữa thời tiết cuối năm, kể về những câu chuyện cuộc sống ngày xưa.
+1: Ngày đó, rừng bao quanh làng, những người con của làng được rừng nuôi dưỡng, trưởng thành. Đàn bà lên rừng hái rau, đàn ông vào rừng săn bắt, chặt những cây gỗ quý, chắc chắn để dựng lên những ngôi nhà sàn san sát nhau, tập trung xung quanh nhà rông của làng.
+2: Ngày xưa bà con dựng nhà thì cắm trụ gỗ trực tiếp liền mặt đất, đào lỗ để cắm trụ. Họ tìm những cây gỗ chắc chắn như Kà Chít, trắc... Họ dựng cao lên để tránh thú dữ và tiện lợi trong cuộc sống sinh hoạt thường ngày.
+3: Trong nhà còn có một bếp lửa để nấu nướng, khí trời lạnh cũng có thể ngủ xung quanh bếp lửa.
+4: Ngày xưa, nhìn vào những ngôi nhà sàn to đẹp, người ta sẽ biết đó là những gia đình giàu có, con cháu đông đủ. Những ngôi nhà như thế cần đến khoảng mấy chục trụ gỗ làm cột nhà. Nếu không có điều kiện, bà con cần khoảng 20 trụ gỗ là đủ. Nhà trên, gầm dưới của nhà sàn đều được phân chia mục đích sử dụng rõ ràng. Bếp lửa là điều không thể thiếu trong mỗi ngôi nhà sàn, giúp ngôi nhà chống được mối mọt.
+5: Tường nhà lúc trước bà con làm bằng tre nứa thôi nhưng sau đó để nhà cửa chắc chắn hơn, không bị gió thì người ta làm bằng đất. Lấy rơm ra trộn với đất sét đất bùn. Làm nhà bằng đất thì không lo gió lùa, chắc chắn nữa, làm vách bằng tre nứa nhanh hỏng, mối mọt. Làm nhà bằng đất bền hơn, như nhà này đã được 40 năm rồi. Bây giờ mới có dấu hiệu xuống cấp.
+6: Trong khoảng chục năm trở lại đây, nhà sàn truyền thống được người Ba Na xây dựng lại để có thể tận dụng mọi khu vực phục vụ theo nếp sống sinh hoạt mới, phù hợp hơn với cuộc sống hiện đại. Không còn gói gọn không gian sinh hoạt chung như trước kia, nhà sàn bây giờ có thêm lầu trên, lầu dưới, sàn vuông, không gian riêng cho từng thành viên trong gia đình cùng chung sống.
+7: Gia đình tôi xây nhà đây là hơn 05 năm rồi, từ năm 2014. Do trước kia gia đình có nhà sàn nhưng nhà sàn mốc ăn hết, nhà sàn chỉ sinh hoạt chung, nằm ngủ ở trên thờ. Ở dưới gầm nhốt heo, bò, gà, như vậy không có thuận tiện về sinh hoạt. Thành thử gia đình tôi đã xây dựng lại cái nhà này, cách tân lại để mà sinh hoạt.
+8: Nó có phòng khách, phòng ngủ, nhà vệ sinh, nhà bếp, thuận tiện với cái thời đại hiện nay.
+9: Ngày nay, cho dù sự ồn ào của phố thị len lỏi trong mọi ngõ ngách của cuộc sống, những người Ba Na vẫn đang giữ lại những văn hóa truyền thống của dân tộc. Hằng ngày họ vẫn đi lấy nước giọt, vẫn dệt vải, vẫn cất giữ cồng chiêng để ngày lễ, ngày Tết mang ra dùng. Và ngôi nhà sàn dù chỉ còn thấp thoáng giữa những ngôi nhà xây bê tông cốt thép nhưng mãi là niềm tự hào về giá trị văn hóa truyền thống của người Ba Na.
+10: Hiện nay trên địa bàn thôn Kon Jô Drî có 24 nhà sàn truyền thống cũng như cách tân. Bà con nhân dân đã cố gắng giữ gìn những truyền thống tốt đẹp. Đối với trong thời buổi hiện nay để mà xây dựng được nhà sàn truyền thống thì nó cũng phụ thuộc vào nhiều yếu tố cũng như là điều kiện kinh tế của các hộ gia đình.
+11: Trong những năm gần đây, nhiều ngôi nhà sàn đang được bà con phục dựng lại theo hướng cách tân, phù hợp với cuộc sống hiện đại. Tuy không hoàn toàn theo kiểu truyền thống nhưng đây cũng là một cách để họ bảo tồn và phát huy nhà sàn truyền thống cho thế hệ sau, khi mà những hình ảnh nhà sàn truyền thống đang dần vắng bóng nơi phố thị.
+12: Cái nhà truyền thống của đồng bào dân tộc thiểu số bây giờ chỉ còn ít, còn 2 - 3 nhà thôi, chứ không còn được nhiều. Trên địa bàn mình đây toàn xây dựng bằng xi măng, sắt, thép chứ không làm như ngày xưa nữa vì cây gỗ bây giờ nó không còn nhiều như trước.
+13: Dòng sông Đăk Bla chảy ngược từ bao đời đã và đang chứng kiến sự chuyển mình của thôn làng người đồng bào Ba Na qua bao thế hệ. Nơi đây, những giá trị văn hóa truyền thống đã và đang được thế hệ trẻ tiếp nối, giữ gìn và phát huy. Đó là cồng chiêng, múa xoang, đó là những sản phẩm vải dệt truyền thống và cả những ngôi nhà sàn thấp thoáng giữa thôn làng.
+14: Đối với thế hệ trẻ thì sẽ cố gắng giữ gìn, cũng như phát huy những bản sắc văn hóa và nhà truyền thống. Không những giữ gìn những nét đẹp của truyền thống của nhà sàn nói riêng, mà kể cả sẽ giữ gìn những bản sắc văn hóa truyền thống dân tộc nói chung.
+15: Nhà sàn hay nhà dài của người Ba Na giờ không còn nhiều nữa, có chăng chỉ là những ngôi nhà sàn được xây dựng theo kiểu cách tân, hiện đại. Chính sự sáng tạo đó là sự kế thừa và phát triển văn hóa truyền thống. Qua đó đưa nhà sàn trở lại với đời sống gần gũi, chân thật cùng với sự mộc mạc, chân chất của cư dân đã sinh sống lâu đời trên vùng đất này.
+---
+Output (only the JSON array, nothing else):

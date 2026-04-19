@@ -1,0 +1,38 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Thưa quý vị và các bạn! Gà Tiên Yên hay còn gọi là gà đồi, gà râu là một giống gà nội địa của Việt Nam, có nguồn gốc ở huyện Tiên Yên, tỉnh Quảng Ninh. Gà Tiên Yên được biết đến là đặc sản của Quảng Ninh. Trong thời gian qua, gà Tiên Yên được nuôi giữ quỹ gen và chăn nuôi theo phương thức chăn thả tự nhiên,
+1: Trong đó, gà là một loài gia cầm nổi tiếng của miền Đông tỉnh Quảng Ninh từ những năm cuối của thế kỷ 20. Là giống gà bản địa với đôi mắt sáng, mào to đỏ rực được nuôi thả rông, hàng ngày chúng đi bộ kiếm ăn, chiều xuống về vườn, loài gà này lại có thói quen ngủ trên các cành cây. Với môi trường sống đi bộ, bay nhảy như vậy và nguồn thức ăn từ thiên nhiên
+2: nên thịt gà Tiên Yên ngọt thơm, săn chắc mà vẫn giòn, không dai. Do đặc tính tự nhiên và sống hoang dã, loài gà này có tính thuần hóa không cao, mỗi năm gà chỉ đẻ một vài lứa, tỷ lệ trứng có phôi không cao nên giống gà này rất hiếm. Ban đầu chỉ được nuôi chăn thả trong các hộ chăn nuôi của đồng bào dân tộc ở vùng sâu, trong rừng.
+3: Vùng đất ngã ba sông, nơi có một người đi đầu trong công tác nuôi gà tự nhiên ở Tiên Yên, đến nay ông đã qua tuổi lục tuần. Những hành trình đầu tiên với những con gà bản địa đã để lại phương pháp chăn thả gà theo cách truyền thống. Buổi hàn vi về giống gia cầm có phần hoang dã này được coi là mốc lịch sử về bảo tồn loài gà bản địa.
+4: Gà Tiên Yên rất hoang dã, mình bắt nó về thuần nhưng không thuần được. Con gà giống như ở các vùng đồng bằng người ta đã lai tạo, bắt đầu đưa nó vào nuôi. Đây giai đoạn vất vả nhất, vừa hiểu đặc tính con gà vừa áp dụng khoa học kỹ thuật để gà dễ trứng. Từ đó, mình cho trứng vào ấp và nuôi, đây là giai đoạn gặp nhiều khó khăn.
+5: Ông Bình là người nuôi gà truyền thống từ lâu năm. Đây là giống gà bản địa quý nhưng phát triển bị hạn chế vì sinh nở phụ thuộc vào ấp thủ công. Thời tiết lạnh, trứng hỏng bỏ đi khá nhiều, ông Bình nghiên cứu, thay thế bằng cách sử dụng lò ấp trứng. Sau khi trứng nở, gà con được quây để sưởi ấm. Việc ấp trứng bằng lò điện là việc thay thế gà mẹ ấp dài ngày mang lại hiệu quả cao. Thế nhưng, gà nở ra và quây nhốt gà khi còn bé thì vẫn là vấn đề không kém phần nan giải. Công việc bắt ông một lần nữa phải tìm ra phương án.
+6: Tôi nghiên cứu, có hôm cả đêm, nhất là giai đoạn ấp. Có lúc mất mấy nghìn quả trứng, ấp xong ra úm gà thì không biết úm, chỉ có mùa đông mới úm gà. Úm gà là khi gà nở ra không có gà mẹ ủ, lúc đấy tôi chưa biết úm như thế nào nên lúc gà lên chuồng chỉ còn 50%.
+7: Trong khu nuôi gà, những chiếc chuồng quây được úp trên nền không sử dụng vách ngăn hay chuồng tầng, đó là kết quả quá trình nghiên cứu của ông Bình. Mong muốn giữ lại giống gà bản địa có phần hiếm và có loại gen quý đặc biệt này, ông Bình đã bỏ ra không ít thời gian và tiền của.
+8: Đối lại, ông nhận được bao lời chỉ trích, ngay cả người nhà cũng không ai đồng tình và ủng hộ.
+9: Lúc đó đúng là sự ham muốn của mình. Bên ngoài người ta bảo ông này hấp không giống mọi người, nhưng do yêu thích công việc nên mình cứ lao vào.
+10: Việc làm của ông Bình tuy chưa mang lại kết quả khả quan theo mong đợi nhưng nó trở thành câu chuyện chính trong các chủ đề phát triển nông nghiệp và chăn nuôi trên vùng đất Tiên Yên.
+11: Để bảo tồn giống gà bản địa, việc đầu tiên các phòng, ban nông nghiệp và phòng thú y phải đi đến những địa bàn vùng sâu, nơi mà giống gà bản địa chưa bị lai tạp. Việc bảo tồn nguồn gen gà Tiên Yên hiện nay được coi là giải pháp quan trọng hàng đầu, giúp cho việc bảo tồn giống vật nuôi phù hợp với môi trường tự nhiên.
+12: Hiện nay, để tìm được con gà đúng gốc Tiên Yên thì phải xuống các thôn bản có gà được chăn thả tự nhiên. Đây là giống gà bản địa đã có mặt từ lâu đời.
+13: Khu chăn thả bao quanh cây rừng, những con gà đồi sống tự nhiên, tự tìm kiếm thức ăn dưới những tán cây rừng. Gia đình bà Chiu Si Múi có truyền thống nuôi gà từ lâu.
+14: Cuộc sống dù đổi thay, bà Múi và nhiều hộ gia đình khác vẫn coi nuôi gà là một nghề mưu sinh chính trong gia đình.
+15: Gia đình tôi nuôi gà trên đồi từ lâu rồi, từ thời ông bà, sau đó đến cha mẹ tôi, bây giờ đến tôi và con trai. Đây là gà bản địa của Tiên Yên, chúng tôi chăn thả theo tự nhiên.
+16: Chúng tôi đến các hộ gia đình trên địa bàn huyện, chủ yếu tập trung vào những xã vùng cao, từ đó tìm được những con gà con giữ được đặc điểm đặc trưng nhất của gà Tiên Yên. Trong các khu vực tự nhiên hiện đang giữ được một số gà con nguồn gen gốc. Những trong số hàng trăm đến nghìn con thì việc tìm, chọn lựa ra những con gà có nguồn gen nguyên gốc này cần dựa vào một số tiêu chuẩn mang tính khoa học.
+17: Trong quá trình khảo sát và chọn giống gà, chúng ta phải chọn: thứ nhất, gà có màu hoa mơ, chân vàng, da vàng và chân nhỏ vừa phải, trọng lượng khoảng 1,3kg - 1,5kg/con, trên đầu gà là có một chòm lông. Đây là tiêu chuẩn để chúng ta chọn giống gà Tiên Yên bản địa.
+18: Sau một thời gian tìm kiếm ở cơ sở và các bản làng, chúng tôi đã chọn ra được 1.000 con gà, trong đó 950 con gà mái và 50 con gà trống. Đây là những con gà tiêu biểu được lựa chọn từ những xã vùng cao mang về và nhân chuẩn nuôi dưỡng để tạo ra đàn gà quý và phát triển thành gà Tiên Yên như hiện nay.
+19: Sau khi lựa chọn được ra những cặp gà đáp ứng đủ tiêu chuẩn của con gà Tiên Yên thuần chủng, chúng tôi sử dụng nhãn để truy xuất nguồn gốc. Chúng tôi đeo nhãn vào chân con gà Tiên Yên đã được lựa chọn để quản lý con gà đó và nhân thuần để tạo ra đàn gà con thuần chủng mang đặc điểm đặc trưng nhất của con gà Tiên Yên.
+20: Khi lựa chọn đúng tiêu chí của gà Tiên Yên, con gà được đeo nhãn có logo gà Tiên Yên và truy xuất nguồn gốc. Tầm quan trọng của việc bảo tồn và phát triển giống gà bản địa Tiên Yên từ những con người mang tâm sức như ông Phạm Văn Bình và những cán bộ khoa học đã mang lại cho vùng đất luồng gió mới trong việc phát triển nông nghiệp, chăn nuôi trong sự hội nhập.
+21: Bảo tồn gen gốc gà Tiên Yên và mở rộng chăn nuôi theo tiêu chuẩn VietGAP sẽ được thực hiện theo chuỗi liên kết sản xuất với giá trị gia tăng cao. Xây dựng sản phẩm cấp quốc gia theo tiêu chuẩn 5 sao để mở rộng thị trường trong nước và xuất khẩu.
+22: Việc bảo tồn loài gà Tiên Yên là giải pháp lâu dài giúp việc phát triển giống vật nuôi phù hợp với môi trường,
+23: góp phần đảm bảo cho nền nông nghiệp bền vững trên vùng đất ngã ba sông.
+---
+Output (only the JSON object, nothing else):

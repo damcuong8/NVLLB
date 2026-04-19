@@ -1,0 +1,43 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Thưa quý vị và các bạn! Tỉnh Bắc Giang và vùng Kinh Bắc có vị trí địa lý và vị thế lịch sử riêng, là cái nôi sinh thành văn hóa của người Việt, nơi diễn ra các cuộc đấu tranh chống xâm lược và đồng hóa của phong kiến phương Bắc.
+1: Nơi đây có những làng nghề truyền thống và nhiều mô hình phát triển kinh tế giúp người dân có cuộc sống khấm khá hơn. Như mô hình trồng chè xanh ở bản Ven đã đem lại thu nhập cao. Ngoài ra còn có nghề làm mì gạo cũng khá phát triển. Bây giờ, mời quý vị và các bạn tham quan mô hình trồng chè ở bản Ven và nghề làm mì gạo của người dân nơi đây.
+2: Ai về Yên Thế quê ta, hội mở tháng 3, hồi mùa mang đậm chất quê, ôn lại khí phách của Đề Thám năm xưa. Nằm ở phía Tây của tỉnh Bắc Giang, Yên Thế là một vùng đất cổ Kinh Bắc với bề dày lịch sử cùng với các di sản văn hóa được người dân nơi đây gìn giữ lâu dài. Trong đó, đặc biệt sự tôn kính đối với vị anh hùng dân tộc trên vùng đất Yên Thế.
+3: Sự tri ân, uống nước nhớ nguồn, một nghĩa cử của người dân đối với người anh hùng áo vải Đề Thám.
+4: Hành trình đến một địa danh trên miền đất cổ Kinh Bắc, nơi phủ xanh hương thơm tinh dã, đó là chè bản Ven, với 90% dân số là người dân tộc Cao Lan. Bản Ven với 400ha rừng hệ sinh thái trên vùng đất Xuân Lương, huyện Yên Thế.
+5: Từ lâu, người Cao Lan chủ yếu sống nhờ trồng trọt, chịu khó gắn bó cùng cây chè để hôm nay làm nên một đặc sản chè xanh bản Ven, một bản làng xanh vùng Trung du Bắc Bộ. Thiên nhiên nơi đây đã làm nên một bản Ven mang nét riêng, hoang sơ và bình dị. Bà con người Cao Lan hái chè thật mộc mạc, bình dị.
+6: Những con người của bản Ven sinh ra và lớn lên bên nương chè, từ khi còn trẻ đến khi bóng ngả xuống theo thời gian trên ruộng chè.
+7: Với phương thức canh tác tự nhiên, chế biến theo phương pháp thủ công truyền thống, nguyên liệu là những lá, búp xanh không bị dập nát. Bà con Cao Lan làm chè với quy trình tự nhiên, chè hái về phơi ở nơi thoáng mát. Công việc này dành cho phụ nữ và người già. Sau khi chè được nhặt bỏ lá già, tiếp theo là việc nhóm lửa đốt lò. Đây là công việc nặng nhọc thường dành cho đàn ông. Không biết bao mùa, những người Cao Lan này đã cùng nhau trên ruộng chè và bên bếp lửa, cùng nhau tạo ra những mẻ chè thơm nóng.
+8: Việc làm nóng lò trước khi cho chè vào thì cụ Hoàng Văn Thịnh là người có kinh nghiệm nhất.
+9: Cụ Thịnh như mạch sống, hơi thở của bản Ven vậy. Người Cao Lan thường uống trà do tự tay mình làm ra, khi uống thấy ngon thì mới được. Ông Hoàng Văn Thịnh, bản Ven, xã Xuân Lương, huyện Yên Thế, tỉnh Bắc Giang. Cách đốt lò phải cho lửa vào trước, thấy tôn nóng mới cho chè vào.
+10: Người Cao Lan làm chè cách đây 60 năm. Truyền thống làm chè được truyền lại từ đời ông cha.
+11: Có những người đã đi gần hết cuộc đời mình trên nương chè để giữ hương cho đất. Chè bản Ven không chỉ trở thành sản phẩm xanh, sạch, an toàn trong đời sống mà còn là điểm đến của Yên Thế. Không chỉ có vùng chè bản Ven, Yên Thế còn được biết đến từ thổ nhưỡng.
+12: Vùng đất sinh ra loài gia cầm chăn thả trên đồi, đó là giống gà ri lai và mía lai. Đây là một loại gà chân vàng, thịt chắc, thơm được coi là đặc sản trong vùng. Gà Yên Thế được nhắc đến nhiều trong không gian ẩm thực vùng Bắc Bộ, những con gà sống theo bầy đàn của môi trường tự nhiên ngày càng bị thu hẹp.
+13: Vùng đất Đồng Tâm đã đưa quy trình VietGAP vào chăn nuôi.
+14: Các sản phẩm gà thịt sẵn nguyên con, giò gà, xúc xích gà. Loài gia cầm này từ lâu đã trở thành thương hiệu, là câu chuyện thoát nghèo, từng bước tạo lập cuộc sống ổn định của người nông dân vùng Kinh Bắc.
+15: Khí gà của HTX đưa ra thị trường đều gắn tem truy xuất nguồn gốc. Từ tem truy xuất, người tiêu dùng có thể dùng điện thoại thông minh để biết nguồn gốc con gà, quá trình nuôi, thức ăn cho gà, thời gian cách ly kháng sinh nên người dân yên tâm sử dụng. Tem truy xuất đến từng hộ chăn nuôi trong HTX, hộ đó chịu trách nhiệm trên sản phẩm của mình.
+16: Ngoài gà đồi Yên Thế thì sản phẩm mang đậm hương vị núi rừng không thể không nhắc đến, đó là rượu ngô men lá Lộc Sơn.
+17: Rượu Lộc Sơn nấu từ men được tạo ra từ các loại lá cây quý và thảo dược lấy từ núi rừng. Ngô được nấu chín từ 6 - 8 giờ để hạt ngô chín nhừ, tạo mùi thơm.
+18: Ngô đưa ra đảo nguội trước khi ủ men lá. Men lá được giã tơi thành bột sau đó rắc lên trộn đều tay. Sau khi ngô đã ngấm đều men, ngô được ủ gói trong túi ni lông đưa vào chỗ mát. Ngô ủ rượu vào mùa mát khoảng 80 - 90 ngày mới được đưa vào chưng cất.
+19: Rượu ngô men lá Lộc Sơn trở thành sản phẩm tiêu chuẩn mang thương hiệu núi rừng Yên Thế. Uống rượu ngô men lá Lộc Sơn để cảm nhận nét tinh túy của thiên nhiên ban tặng trong từng giọt rượu.
+20: Vùng đất Tân Yên là điểm đến cuối cùng của hành trình khám phá, nơi được coi là cái nôi của gạo trắng nước trong vùng Kinh Bắc.
+21: Tại ngôi nhà làng nghề tâm điểm của thôn Châu Sơn, một ngày mới bắt đầu với tiếng máy móc làm mì hoạt động. Những hạt gạo trắng căng nở được ngâm 2-3 giờ trong nguồn nước sạch. Sau đó gạo được đưa vào máy nghiền và ủ bột. Sau thời gian ngâm, bột được đem ra lọc, ép bột và đưa vào máy tráng cắt thành mì.
+22: Sợi mì được đem ra rửa sạch lần nữa rồi phơi cho ráo nước. Khi những sợi mì se lại là lúc mì được đưa ra phơi nắng. Những sợi mì gạo trắng, dưới ánh nắng càng rỡ thêm hình ảnh làng nghề.
+23: Để cái tên mì gạo Châu Sơn có mặt trên vùng Kinh Bắc, làng nghề có những quy định riêng. Chiều xuống là lúc mọi người cùng nhau thu mì. Lúc này công việc có vẻ thong thả hơn, những sợi mì được đưa lên xe chở về kho. Mẻ mì cuối cùng được đưa về cũng là lúc hoàng hôn dần buông.
+24: Một ngày lao động đang dần kết thúc, bức tranh yên bình như ngát thơm mùi hương gạo ở làng nghề Châu Sơn. Chẳng cần quá cầu kỳ, Yên Thế vẫn ở đó trong từng lớp văn hóa của mình, là bản Ven xanh với đồi chè xanh dịu mát.
+25: Những con người Cao Lan cần cù, chịu khó nuôi dưỡng và giữ hương thơm cho vùng chè bản Ven.
+26: Là vùng thiên nhiên tươi đẹp, không chỉ là văn hóa mà còn là tinh hoa ẩm thực mang thương hiệu gà đồi Yên Thế, níu chân lữ khách bởi hương men lá Lộc Sơn, thứ men rừng tinh túy của đất trời Yên Thế.
+27: Là nơi dừng chân cuối vùng Kinh Bắc, nơi hương gạo trắng ở Châu Sơn - Ngọc Châu với những người con làng nghề cần cù, bình dị. Về miền đất cổ Kinh Bắc, những miền du ký trong hành trình của bộ phim.
+28: Thật xứng tầm với những giá trị lịch sử và trầm tích của miền di sản.
+---
+Output (only the JSON object, nothing else):

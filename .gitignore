@@ -57,12 +57,24 @@ Test_S2T_Bahnar/
 *.avi
 *.webm
 *.m4a
+*.csv
+Bahnar_data/.vertex_batch_vi_en/
+Bahnar_data/.vertex_batch_vi_en_rerun_error/
+Bahnar_data/T2TT_bdq-vie/bahnar_viet_align/
 
 # ── Model checkpoints & weights ────────────────────────────────
 output/checkpoints/
 output/temp_checkpoint/
 output/training.log
 hf_models/
+seamlessM4T_v2/output/
+seamlessM4T_v2_muon/output/
+seamlessM4T_v2/output2/
+seamlessM4T_v2_muon/output2/
+gemma4/hf_models/
+gemma4/output/
+gemma4/unsloth_compiled_cache/
+gemma4/wandb/
 
 # ── Evaluation & prediction outputs ───────────────────────────
 output/evaluation_results/

@@ -1,0 +1,31 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Cùng với các địa phương trong cả nước, thời gian qua, phong trào "Đồng hành cùng thanh niên lập thân, lập nghiệp" đã được Huyện Đoàn Ngọc Hồi, tỉnh Kon Tum triển khai với nhiều cách làm hay, sáng tạo. Qua đó, ngày càng có nhiều mô hình đoàn viên, thanh niên khởi nghiệp làm ăn hiệu quả, góp phần động viên, khuyến khích các đoàn viên, thanh niên trong huyện tham gia sôi nổi.
+1: Phát huy tinh thần xung kích của tuổi trẻ, những năm qua, đoàn viên thanh niên huyện Ngọc Hồi đã ra sức lao động, sản xuất, làm giàu chính đáng trên mảnh đất quê hương của mình. Nhiều đoàn viên, thanh niên đã mạnh dạn chuyển đổi cơ cấu cây trồng, vật nuôi và áp dụng tiến bộ khoa học kỹ thuật vào sản xuất, mang lại thu nhập cao. Tiêu biểu là anh Đặng Đình Hào, Phó Bí thư Đoàn xã Đak Kan với mô hình chăn nuôi heo thương phẩm mang lại doanh thu hơn 12 tỷ đồng/năm.
+2: Không dừng lại ở đó, năm 2019, với quyết tâm mở ra hướng phát triển kinh tế mới cho gia đình, anh Hào đầu tư trồng 2 ha các loại cây ăn quả như cam, quýt, bưởi... Hiện, mô hình trồng cây ăn quả của anh Hào đã được Công ty Thảo dược lên men Agalic ở Nha Trang ký kết hợp đồng bao tiêu sản phẩm, hàng năm cho thu nhập hơn 120 triệu đồng.
+3: Năm 2022, mình cũng có kết hợp với công ty dược phẩm Agalic của Nha Trang, cũng tạo ra được đầu ra ổn định, giúp gia đình nâng cao hiệu quả hơn.
+4: Hiện tại, công ty Agalic làm các sản phẩm nghệ lên men, chanh lên men, tỏi lên men, cam mật ong lên men. 100% sử dụng cam và chanh của bên mình.
+5: Với những thành công ban đầu, hiện anh Đặng Đình Hào đang tập trung cải thiện chất lượng của vườn cây ăn quả để nâng cao giá trị của sản phẩm. Mô hình trồng cây ăn quả của anh Hào cũng được Ban Thường vụ Huyện Đoàn chọn làm mô hình điểm để các đoàn viên, thanh niên trong khu vực đến học tập, áp dụng khởi nghiệp.
+6: Sang năm tới, mình vẫn tiếp tục duy trì, sẽ cải thiện về chất lượng con giống và cây ăn quả. Chương trình OCOP mỗi xã mỗi sản phẩm bây giờ cũng đang tính về hướng đi của sau này cho những cây ăn quả của mình, có thể phát triển theo hướng OCOP để nâng cao giá trị sản phẩm của mình.
+7: Mô hình của bạn Đặng Đình Hào là một mô hình rất hay bao gồm vườn – ao – chuồng và công nghệ cũng tiên tiến, đây cũng là một mô hình điểm được Ban Thường vụ Huyện Đoàn lựa chọn để cho các bạn thanh niên trên địa bàn huyện có nguyện vọng, nhu cầu và có ý chí muốn khởi nghiệp, lập nghiệp sẽ tổ chức cho các bạn tham quan.
+8: Cùng với anh Đặng Đình Hào, chị Nguyễn Thị Kim Liên, Phó Bí thư Đoàn thị trấn Plei Kần cũng vươn lên làm giàu chính đáng bằng sự cần cù, chịu khó của mình.
+9: Năm 2017, chị Liên đầu tư trồng 1 ha cây cà phê xen canh cây sầu riêng. Thời gian đầu, mô hình của chị gặp khá nhiều khó khăn. Tuy nhiên, nhờ được tham gia các lớp tập huấn về kỹ thuật trồng trọt do các cấp bộ Đoàn tổ chức nên chị đã có thêm kiến thức để áp dụng.
+10: Hiện vườn cây của gia đình chị đã cho thu hoạch, đem lại thu nhập ổn định hàng năm. Từ số tiền tích góp được, năm 2021 chị Liên tiếp tục vay vốn, mở rộng diện tích trồng cây mắc ca và nuôi thêm cá, ốc bươu đen, đem lại thu nhập hơn 200 triệu đồng/năm.
+11: Bên Đoàn Thị trấn cũng cho tôi đi học nhiều lớp tập huấn về trồng cây ăn quả, các loại bệnh ở cây, tập huấn về phát triển kinh tế. Tôi cũng được tiếp cận nguồn vốn vay chính sách của Nhà nước để phát triển kinh tế cho gia đình. Tôi cũng áp dụng được vào cuộc sống của mình, cũng tạo điều kiện cho tôi tự tin vào lao động sản xuất, đạt được kết quả cao.
+12: Xác định "Đồng hành cùng thanh niên trong phong trào khởi nghiệp, lập nghiệp" là một trong những nhiệm vụ trọng tâm, đột phá, hàng năm Huyện Đoàn Ngọc Hồi đều xây dựng kế hoạch triển khai đến các xã, thị trấn thực hiện. Qua đó nâng cao nhận thức của đoàn viên thanh niên về các chương trình, đường lối của Đảng, chính sách, pháp luật của Nhà nước về khởi nghiệp, lập nghiệp.
+13: Bên cạnh đó, để khuyến khích thanh niên khởi nghiệp, Huyện Đoàn còn thường xuyên tổ chức các hội nghị, lớp tập huấn trang bị cho đoàn viên thanh niên những kiến thức cơ bản, định hướng đúng đắn về nghề nghiệp.
+14: Đồng thời, kết nối để thanh niên tiếp cận các nguồn vốn vay phát triển kinh tế và các chương trình tín dụng ưu đãi thông qua Ngân hàng Chính sách xã hội để thực hiện ý tưởng khởi nghiệp. Tính đến nay, tổng dư nợ trên địa bàn huyện do Đoàn Thanh niên quản lý hơn 82.100 triệu đồng, với 35 Tổ tiết kiệm và vay vốn và hơn 1.600 hộ vay vốn.
+15: Ban Thường vụ Huyện Đoàn cùng song hành và đồng hành cùng các bạn đoàn viên, thanh niên, từ việc hỗ trợ các bạn đoàn viên, thanh niên tạo lập ý tưởng để khởi nghiệp và song song với đó sẽ hỗ trợ các bạn lên ý tưởng và thực hiện hóa ý tưởng mà các bạn đã đề ra mà chưa có cơ hội thì Ban Thường vụ Huyện Đoàn phối hợp với các đơn vị liên quan để hỗ trợ tốt nhất cho các bạn đoàn viên, thanh niên.
+16: Bằng tài năng và sức trẻ, đoàn viên, thanh niên huyện Ngọc Hồi đã lan tỏa phong trào khởi nghiệp, khơi dậy nhiệt huyết, ý chí khát khao lập thân, lập nghiệp, làm giàu chính đáng. Qua đó, góp phần phát huy tinh thần xung kích, tình nguyện, sáng tạo và khát vọng của tuổi trẻ để cùng xây dựng quê hương, đất nước ngày thêm giàu mạnh.
+---
+Output (only the JSON array, nothing else):

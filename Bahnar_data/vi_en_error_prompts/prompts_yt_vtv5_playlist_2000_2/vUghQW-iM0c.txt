@@ -1,0 +1,33 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Kính chào quý vị và các bạn! Mời quý vị và các bạn theo dõi Chương trình tiếng Ba Na của Đài Truyền hình Việt Nam.
+1: Khi những cánh hoa đào mỏng manh khoe sắc hồng báo hiệu một mùa xuân mới đã về, mời quý vị và các bạn đến với mảnh đất miền Tây Xín Mần đầy nắng và gió, nằm nép mình bên dòng sông Chảy hiền hòa. Cách trung tâm tỉnh lỵ 150km, Xín Mần là huyện vùng cao biên giới của tỉnh Hà Giang, với 16 dân tộc anh em cùng chung sống, trong đó dân tộc Nùng chiếm 44% dân số toàn huyện, tập trung chủ yếu ở các xã Trung Thịnh, Nấm Dẩn, Ngàn Chiên, Thu Tà, Cốc Ré...
+2: Dân tộc Nùng có những nét văn hóa riêng biệt được lưu truyền từ đời này sang đời khác, tạo thành một nền văn hóa phong phú, đa dạng trong nền văn hóa chung của dân tộc Việt Nam.
+3: Nậm Dẩn là một xã thuộc huyện Xín Mần, tỉnh Hà Giang. Theo tiếng của người dân tộc Nùng nơi đây, Nậm Dẩn có nghĩa là nhiều nước, có lẽ bởi những bản làng nơi đây nằm trải dài trên dòng suối Nam Khoong của dòng sông Chảy. Đến Nậm Dẩn, chúng ta sẽ được tìm hiểu về cuộc sống, phong tục, tập quán của người Nùng ở đây.
+4: Nơi đây được xem là vùng đất cổ của người Nùng, bởi những giá trị đặc sắc vẫn còn tồn tại và được gìn giữ trong đời sống biết bao thế hệ.
+5: Bản sắc dân tộc của thôn Nấm Dẩn từ thời xa xưa là bà con dân tộc Nùng, cho nên vẫn giữ nguyên bản sắc dân tộc là mặc váy và mặc áo đen của dân tộc. Dân tộc Nùng ở đây có truyền thống là khơi dậy, dạy cho các em con nhỏ và các cháu con nhỏ để duy trì những giá trị văn hóa của dân tộc từ xa xưa đến bây giờ. Ví dụ như may, thêu, dệt vải, hát giao duyên, hát tiếng Nùng.
+6: Vào cuối năm 2004, Viện Khảo cổ học Việt Nam và Bảo tàng tỉnh Hà Giang đã phát hiện hai tấm đá lớn có niên đại khoảng 2000 năm thuộc xã Nậm Dẩn. Tiếp tục khảo sát khu vực này, các nhà khoa học đã phát hiện thêm 6 khu vực chạm khắc đá có hình dáng khác nhau. Nhìn chung, những hình khắc vẽ này mang tính biểu tượng ước lệ, nhưng đó là những sáng tạo nghệ thuật tạo hình thời tiền sử.
+7: Bãi đá cổ của thôn Nấm Dẩn, xã Nấm Dẩn đã xuất hiện từ thời xa xưa. Từ năm 2008, đã được Nhà nước công nhận là di tích khảo cổ thuộc di tích của quốc gia.
+8: Đây được gọi là phiến đá trung tâm. Phiến đá này nằm gần đỉnh núi ở giữa bản làng của người Nùng. Trên bề mặt phiến đá có 10 đường khắc vẽ có độ nông sâu khác nhau. Căn cứ vào các hình khắc vẽ và tính chất, các nhà khảo cổ chia những viên đá ở Nấm Dẩn nhóm thành ba loại. Loại thứ nhất, các phiến đá có nhiều loại hình vẽ khắc cổ. Loại thứ hai các phiến đá khắc các lỗ vũng. Loại thứ ba di tích cũ.
+9: Hiện nay có các đoàn khách du lịch từ Bắc Hà - Lào Cai đi qua địa phận này, dừng chân tại bãi đá cổ, tìm hiểu về ngôi nhà sàn, học hỏi và kinh nghiệm đời sống của nhân dân của thôn Nấm Dẩn. Những điểm du lịch trên địa bàn thu hút được du khách đến với nơi này.
+10: Từ những viên đá có khắc hình kỳ lạ đã hình thành Khu di tích bãi đá cổ Nấm Dẩn, thu hút rất nhiều du khách đến tham quan và tìm hiểu. Các hình khắc vẽ rất đa dạng, mang vẻ đẹp riêng. Mỗi tảng đá là một điều bí ẩn gắn với những câu chuyện ly kỳ mang dấu ấn tín ngưỡng của cộng đồng dân tộc Nùng. Khi đến đây, du khách sẽ được những hướng dẫn viên bản địa như chị Hoàng Thị Thùy giới thiệu về các phiến đá cùng các tín ngưỡng của người Nùng nơi đây.
+11: Phiến đá này là phiến đá đẹp nhất, có nhiều hình khắc vẽ đặc biệt nhất của quần thể di tích Nấm Dẩn hiện nay. Những hình vẽ này nằm trên thung lũng, những hình khắc vẽ ở đây có hình tròn, hình vuông, hình chữ nhật. Nhìn những hình vẽ này vẫn còn là điều bí ẩn và công việc của các nhà khảo cổ sẽ giúp chúng ta khám phá ra nhiều thử thách hơn.
+12: Thôn Nấm Dẩn ngày nay vẫn còn lưu giữ được nhiều nét văn hóa của dân tộc Nùng. Đó là những nếp nhà sàn truyền thống hay nghề thêu thùa trang phục truyền thống của đồng bào nơi đây. Nghề thêu dệt thổ cẩm đã xuất hiện từ rất lâu trong cộng đồng dân tộc Nùng ở xã Nậm Dẩn. Những sản phẩm phục vụ cho cuộc sống hàng ngày đều được những phụ nữ Nùng tỉ mỉ thêu, dệt để tự cung tự cấp. Những mảnh vải trước khi thêu sẽ được chà cho thật mịn.
+13: Người Nùng thêu hoa tiết bằng cách chắp vải, từ sản xuất nhỏ lẻ, đến nay, xã Nấm Dẩn đã thành lập được 12 tổ hợp tác thêu dệt thổ cẩm ở 12 thôn. Điều này không chỉ đơn thuần gìn giữ và bảo tồn các giá trị truyền thống mà còn góp phần vào việc tạo công ăn việc làm cho người dân địa phương.
+14: Trang phục truyền thống của phụ nữ Nùng Dín là dấu ấn đặc trưng, là niềm tự hào của đồng bào Nùng Dín. Việc thêu thùa với con gái người Nùng cũng rất được coi trọng. Ngày xưa, đây được xem là điểm then chốt để các chàng trai tìm hiểu, lựa chọn bạn đời. Vì thế, ngay từ nhỏ, mỗi cô gái đều được tham gia trồng bông, se sợi, quay sợi, dệt vải. Các cô gái người Nùng đều được mẹ dạy dệt, thêu thổ cẩm.
+15: Nằm trong khu rừng già nguyên sinh và là khu rừng phòng hộ đầu nguồn, dòng thác đổ từ độ cao 70 mét xuống tạo thành một tiên cảnh giữa rừng già kỳ vĩ. Thác Tiên như mái tóc dài mềm mại của cô gái tuổi trăng tròn buông lững lờ theo làn gió. Nơi đây đã được xếp hạng Di sản thiên nhiên cấp Quốc gia. Đây cũng là dòng thác đôi gắn liền với câu chuyện tình lưu luyến dân gian của người con gái Nùng xinh đẹp với con trai Thẳm rừng.
+16: Dòng suối tạo nên thác Tiên Đèo Gió có tên là Tà Ngán, bắt nguồn từ dãy núi đá vôi của xã Tà Củ Tỷ, huyện Bắc Hà, Lào Cai. Nguồn nước từ Thác Tiên giữ vai trò điều tiết và phân phối lượng nước với nhiều vùng của khu vực xã Nấm Dẩn để phát triển nông nghiệp.
+17: Hiện nay xã Nấm Dẩn có hai điểm du lịch chính. Thứ nhất là bãi đá khảo cổ của thôn Nấm Dẩn, điểm du lịch thứ hai là Thác Tiên Đèo Gió. Sắp tới xã sẽ tổ chức triển khai hai điểm du lịch này để bà con và du khách ở nước ngoài đến tham quan.
+18: Với vẻ đẹp tự nhiên của danh thắng Thác Tiên Đèo Gió với hệ động thực vật phong phú cùng những giá trị đặc trưng riêng có. Nấm Dẩn đang chuyển mình trong quá trình xây dựng làng văn hóa du lịch cộng đồng gắn với di tích khảo cổ học bãi đá cổ Nấm Dẩn. Nơi đây sẽ tạo thành một hành trình du lịch hấp dẫn và thu hút khách tham quan khi đến với Nấm Dẩn.
+---
+Output (only the JSON array, nothing else):

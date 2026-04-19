@@ -1,0 +1,30 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Câu lạc bộ Chèo người cao tuổi của xã Thuận Hạnh, huyện Đắk Song, Đắk Nông đã thành lập hơn 10 năm nay. Đến với chèo bằng niềm đam mê và tình yêu nghệ thuật âm nhạc dân gian nồng thắm. Các thành viên trong Câu lạc bộ, dù còn bận rộn với nhiều công việc nương rẫy hay việc gia đình, những khi thôn, xã tổ chức các sự kiện văn hoá, văn nghệ, các thành viên của Câu lạc bộ đều nhiệt tình tham gia và đem lời ca tiếng hát phục vụ người dân.
+1: Mời quý vị và các bạn cùng tôi thăm Câu lạc bộ Chèo người cao tuổi của xã Thuận Hạnh, để lắng nghe những làn điệu chèo say đắm lòng người của các thành viên nơi đây.
+2: Đã thành thông lệ vào ngày mùng 5 hàng tháng, các thành viên Câu lạc bộ Chèo người cao tuổi của xã Thuận Hạnh, huyện Đắk Song lại quây quần bên nhau. Hơn chục năm nay, Câu lạc bộ Chèo nay đã trở thành địa chỉ văn hóa tin cậy của gần 50 hội viên đến giao lưu văn nghệ. Người trẻ nhất ngoài 40 tuổi, và người lớn tuổi nhất cũng đã hơn 80 tuổi. Mỗi người có một công việc và hoàn cảnh gia đình khác nhau, song cùng chung niềm đam mê hát chèo. Đến đây, mọi người cùng chia sẻ với nhau nhịp trống, làn điệu chèo và cả những niềm vui, nỗi buồn trong cuộc sống thường ngày.
+3: Được duy trì và hoạt động thường xuyên nhờ có tình yêu và niềm đam mê với chèo của các thành viên. Dẫu trang phục, đạo cụ, thiết bị âm thanh phục vụ cho các buổi sinh hoạt còn thiếu thốn nhiều, những Câu lạc bộ luôn có một đội nhạc công điêu luyện với những tay nhị, tay trống, cây sáo ngọt ngào và vững vàng.
+4: Bác tham gia Câu lạc bộ này lâu chưa? Tôi chơi đàn lâu rồi, nhưng tham gia Câu lạc bộ hơn 10 năm nay. - Bác tham gia Câu lạc bộ từ ngày mới thành lập đúng không? - Đúng vậy.
+5: Mỗi buổi sinh hoạt thường kỳ và khi đi biểu diễn phục vụ bà con, bên cạnh những trích đoạn chèo cổ, các thành viên Câu lạc bộ Chèo người cao tuổi xã Thuận Hạnh, Đắk Song còn tự sáng tác, viết kịch bản và dàn dựng những vở chèo mang nội dung chân thực, gắn gũi với hơi thở cuộc sống của xã biên giới, ca ngợi sự đổi thay của quê hương, đất nước, sự tin tưởng vào đường lối lãnh đạo và điều hành đúng đắn của Đảng và Nhà nước, chính quyền địa phương.
+6: Những bài hát do Câu lạc bộ sáng tác là do bác và các thành viên tự sáng tác phải không? Đúng vậy. - Câu lạc bộ đã sáng tác được bao nhiêu bài? - Chúng tôi đã sáng tác và cải biên hơn 20 bài.
+7: - Bác cải biên riêng chèo phải không? - Đúng vậy, bác không cải biên các loại hình khác. Nội dung chủ yếu là tuyên truyền, vận động và ca ngợi Đảng, các vị lãnh tụ và quê hương.
+8: Các bác vừa biết chơi trống chèo, vừa hát chèo lâu chưa? Xuất phát từ khi còn thiếu niên, ở quê có các đội văn nghệ của thôn xã. Nhiều anh chị hát chèo, nên tôi biết học chèo từ đây.
+9: Đây là một xã biên giới, nên đa số nhân dân đều từ tỉnh Nam Định và Ninh Bình. Với truyền thống văn hóa văn nghệ, nhất là hát chèo, nên trong quá trình tham gia công tác, tôi đã vận động các bác phát huy giá trị của làn điệu hát chèo đưa vào trong sinh hoạt. Câu lạc bộ hình thành 10 năm nay và vẫn sinh hoạt đều đặn hàng tháng. Mỗi tháng chúng tôi sinh hoạt 1 lần, vào ngày mùng 5 hàng tháng, vừa hát vừa trình diễn.
+10: Câu lạc bộ vẫn duy trì hoạt động đều đặn hàng tháng. Không biết điều gì đã lôi kéo được nhiều người tham gia? Trước hết, chúng tôi phải đoàn kết. Chúng tôi biết cách động viên các bác và có các nội dung bài hát phù hợp, để đến học và dạy cho con cháu chấp hành các chủ trương, chính sách của Đảng và Nhà nước. Dù cách xa 5 - 7km, hàng tháng các bác vẫn đến sinh hoạt Câu lạc bộ đều đặn.
+11: Thành viên của Câu lạc bộ phần lớn đã ở vào tuổi xưa nay hiếm, nên trân trọng của mỗi hội viên là có thế hệ trẻ nối tiếp, phát triển làn điệu chèo trên quê hương biên giới, xã Thuận Hạnh, huyện Đắk Song.
+12: Nỗi niềm của các liên anh, liên chị nơi đây dần vơi đi, khi các cháu nhỏ đang yêu thích tìm đến với làn điệu chèo.
+13: - Chào cháu. - Cháu chào cô. - Cháu biết hát chèo lâu chưa? - Cháu biết hát mấy tháng nay.
+14: - Cháu năm nay mấy tuổi? - Cháu 9 tuổi. Cháu hát được mấy bài chèo. Học bài xong, bà dạy cháu hát. Nghỉ hè, bà cũng dạy cho cháu hát. Vì cháu thấy bà hát rất hay, nên lúc nào rảnh bà lại dạy cho cháu hát.
+15: Ẩn no rồi lại nằm khoèo, nghe giục trống chèo bế bụng đi xem. Chẳng thèm ăn chả ăn nem, thèm no cơm tẻ, thèm xem hát chèo. Câu ca dao đã ăn sâu vào tiềm thức của người Việt Nam để khẳng định chỗ đứng của nghệ thuật chèo trong đời sống tinh thần của dân tộc. Ở xã biên giới Thuận Hạnh, huyện Đắk Song, Đắk Nông ngày nay, làn điệu chèo vẫn được bà con nâng niu, gìn giữ và phát triển qua các thế hệ.
+---
+Output (only the JSON object, nothing else):

@@ -1,0 +1,29 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Mình này, chuối nướng mà mình ăn một lúc 4-5 quả như thế. - Nó ngon bà ạ. - Ai chẳng biết là ngon. Ăn chuối bổ sung năng lượng, mà tôi nghe nói, chuối có rất nhiều tác dụng mà nó lại tiêu hóa rất tốt nữa. Thì nó tiêu hóa tốt rồi, nhưng mình ăn quá nhiều, nó ảnh hưởng đến sức khỏe, đúng chưa?
+1: Không sợ, mình ăn chuối, đường nó ngọt kiểu tự nhiên, chứ dùng đường tinh luyện thì mới đáng lo. Vâng, nhưng mà đường tinh luyện, hay là đường tự nhiên đi chăng nữa thì mình ăn vừa đủ thôi.
+2: Ăn một ngày 4-5 quả như thế không ổn. Kể ra ngày 4-5 quả cũng hơi nhiều, thôi như này, tôi đang ăn ngày 4-5 quả, giờ tôi hạ xuống ngày 2 quả được chưa? Ngày ăn 1 quả thôi. Nói thì không bao giờ nghe, đúng là chưa thấy bệnh thì chưa lo lắng. Bà cứ lo xa. - Chà thế à?
+3: Mẹ ơi! Cái gì đấy, làm sao? Gọi cái gì thì con cứ từ từ thôi nào. Đi đâu mà vội mà vàng, hấp ta hấp tấp thế. - Vâng, bố bị làm sao ý mẹ ạ. Con thấy bố cứ mệt mỏi, xong rồi cứ thở gấp thôi. Thở gấp à? Sao không đưa bố đi bệnh viện? Con không biết làm thế nào, con về, con thấy bố nằm bẹp một chỗ. Cái thằng này, trời ơi, sao không đưa đi bệnh viện? Trong quán để mẹ về đưa bố đi bệnh viện. Vâng ạ. Cái thằng này nữa.
+4: Ông uống chén trà nóng đi. - Người nó cứ mệt rũ ra bà ạ. Thì đã nói rồi, ông không nghe, bây giờ lại kêu mệt rũ, mai kia nó còn mệt thiếu cơ, thật mà.
+5: Cháu chào bác Dân, cháu chào cô Tịnh ạ! - Dũng à? - Cháu sang đây à? Vâng ạ, cháu có nghe cô Tịnh kể, bác đang bị mệt nên cháu tranh thủ qua thăm luôn. Thế bác thấy trong người thế nào rồi ạ? - Người nó cứ mệt mệt cháu ạ.
+6: Cô Tịnh đã bảo rồi, ăn ít chuối thôi, nhưng mà không nghe đâu, giờ đường nó lên, chính vì thế nó mệt thôi. Bác ơi, ăn chuối chín nhiều quá không tốt đâu, nhất là với những người có nguy cơ bị mắc bệnh tiểu đường này, hoặc đang phải kiểm soát đường huyết. Đúng rồi. - Phải cẩn thận đấy bác ạ. Ôi giời ôi, thế bác chả biết cái gì cả. Có ngày hứng lên bác ăn 5 quả. Bác cứ nghĩ rằng ăn chuối ngon, bổ dưỡng. Ai ngờ ngon cái miệng mà lại hại cái thân cháu nhỉ. Thực ra, ăn chuối cũng tốt thật đấy, nhưng ăn nhiều quá sẽ làm đường huyết tăng, nhất là người cao tuổi nữa.
+7: Đấy, nhưng mà bác nói không tin đâu, toàn không nghe đâu. Hôm nay thì tin rồi. Cháu nghĩ, bác nên hạn chế lại, mỗi ngày chỉ ăn 1 quả thôi, bác nên ăn loại chuối vừa chín tới, đừng ăn chuối chín quá. Hoặc là bác có thể chuyển sang một số loại hoa quả ít đường như: bưởi, dưa chuột, táo xanh, ổi hoặc là cam cũng được bác ạ, cháu có một ít cam biếu bác.
+8: Đấy. - Bà nhớ nhé. - Vâng. Thế mới mua những thứ mà cháu Dũng vừa nói. Vâng, còn bà cụ trông thấy tôi mon men đến nải chuối là bà cất luôn đi. Không, em sẽ mua chuối bày ra bàn. Thôi bày ra bàn, nhưng mà tôi nghe cháu, mình phải tự bảo vệ mình, giữ sức khỏe cho mình chứ. Cuộc sống bây giờ là đời phải là tươi. Đúng rồi. - Cháu uống nước đi. - Dạ vâng, cháu xin, sức khỏe vẫn là quan trọng nhất. Cảm ơn cháu đã sang thăm bác Dân nhé. - Không có gì cô ạ.
+9: Em chuối ơi, sao em cứ nhìn em đăm đắm? Ô, chuối hôm nay lại bị gãy nhỉ? Chuối á? - Tự nhiên nó lại gãy à? Ú. - Tự nhiên chuối nó gãy như thế này ấy, kể ra nó cũng lạ nhỉ?
+10: Ôi trời ôi, không việc gì phải cười, tay chân xoắn quẩy lại, nói thẳng ra là thèm ăn có đúng không?
+11: Ôi, thèm quá bà ạ, nhạt mồm, nhạt miệng lắm rồi. - Thế kỹ sư Dũng dặn ông như thế nào?
+12: Dũng là mỗi ngày ăn một quả thôi. Thế giờ ăn một quả rồi, còn muốn ăn hai để làm gì? Tôi định ăn nửa cái quả gãy ý mà. Nửa quả gãy này, không phải bỗng nhiên nó gãy, mà mình bẻ nó ra để mình ăn một nửa quả cho đỡ thèm. Thế xong rồi ăn thấy ngon quá, lại ăn nốt cái nửa quả còn lại. Ăn như thế nó sẽ ảnh hưởng đến sức khỏe và kỹ sư Dũng đã phân tích rồi, đã chia sẻ rồi, nếu ăn nhiều chuối quá nó sẽ ảnh hưởng đến đường huyết. Nhớ rồi, mình chăm lo sức khỏe cho tôi, thế là tốt rồi. Thế hôm nay ăn gì ạ?
+13: Ôi ôi hôi ôi. - Thôi, đừng đánh vần làm gì? Cứ làm tôi như trẻ mới lên 3 ý. - Ăn đi. - Mình ăn cùng tôi cho vui. Được rồi, nào ăn một miếng cho nó vui nào, ăn cho có vợ, có chồng nào.
+14: Ăn vẫn nhạt mồm, nhạt miệng lắm. - Không phải đâu. Ăn thế này độ ngọt nó không bằng chuối đâu, tôi thèm ngọt cơ. Những cái quan trọng là nó tốt cho sức khỏe. Ổi, bưởi, táo, cam những hoa quả đó mình ăn được. Thôi được rồi, quyết định luôn đi. - Quyết định. Nếu tốt cho sức khỏe thì nghe vợ. - Đúng rồi. Ăn ổi, chấm thêm một tí muối, và khi nuốt miếng ổi, tưởng tượng có độ ngọt của chuối. Khổ thật đấy. - Được, rất hài lòng.
+---
+Output (only the JSON object, nothing else):

@@ -1,0 +1,34 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Tây Nguyên được biết đến là một vùng đất đẹp, với những đồi núi xanh bạt ngàn. Là vùng đất chứa nhiều nét đẹp văn hóa khác nhau. Được hình thành bởi nhiều dân tộc khác nhau sinh sống tại đây. Một trong số những nét văn hóa đẹp nhất của núi rừng Tây Nguyên đó là nét đẹp về âm nhạc. Với những nhạc cụ được chế tác từ những nguyên liệu đơn giản, nhưng không kém phần tinh tế. Không chỉ được biết đến vì cồng chiêng, di sản văn hóa phi vật thể và truyền khẩu của nhân loại, Tây Nguyên còn có kho tàng nhạc cụ truyền thống vô cùng độc đáo và phong phú về chủng loại.
+1: Nét độc đáo không chỉ thể hiện ở chất liệu chế tác nguyên sơ mà còn thể hiện ở sự mộc mạc mà quyến rũ lòng người.
+2: Tây Nguyên vẫn được biết đến như một vùng đất huyền thoại, chứa đựng trong mình những giá trị văn hóa vô cùng độc đáo và phong phú, nơi sinh tồn của hàng chục tộc người trên vùng cao nguyên đất đỏ Bazan. Từ bao đời nay, những con người sinh sống trên vùng đất ấy đã sáng tạo cho riêng mình một nền âm nhạc rực rỡ và đồ sộ.
+3: Không chỉ sở hữu những dàn cồng chiêng mang đặc trưng của từng dân tộc, họ còn chế tác ra rất nhiều loại nhạc cụ từ tre, nứa. Những cây đàn mộc mạc, bình dị, những gắn bó mật thiết với cuộc sống và những sinh hoạt chung của cả cộng đồng.
+4: Ở Tây Nguyên, ngoài nhạc cụ bằng đồng, hay cồng chiêng còn có những nhạc cụ bằng tre nứa.
+5: Chúng ta còn được biết, tre, nứa là một nguyên liệu phổ biến ở vùng có khí hậu nhiệt đới gió mùa, nên người Tây Nguyên đã khai thác gần như triệt để tất cả những tiềm năng của nguyên liệu đó. Từ tre, nứa người ta chế ra cả một hệ nhạc cụ bằng tre, nứa, điển hình như K'lóng Pút, đàn Goong, rồi các loại sáo, khèn...
+6: Đàn Tinh Linh có từ xưa rồi, những người ông, người bố, người anh từng làm ra cây đàn đó. Nghệ nhân ưu tú Rơ Châm Tih, xã Ia Dêr, huyện Ia Grai, Gia Lai. Rồi mình học hỏi, mình làm đây, tùy ý thích của mình. Khó khăn nhất vẫn là cái tay mình làm khéo léo để mình sắp xếp vị trí mấy cái dây đàn.
+7: Đàn Goong được đánh giá là cây đàn có các đồ nghệ thuật phức tạp nhất trong các nhạc cụ tre nứa của Tây Nguyên. Đàn có thể chơi độc tấu, hòa âm cùng nhiều loại nhạc cụ khác, hay đệm cho những bài hát dân ca đầy sâu lắng.
+8: Nhìn bề ngoài, cây đàn giản dị, thô sơ là vậy, nhưng chính là phương tiện bày tỏ nỗi lòng, tâm tư của những người đàn ông nơi cao nguyên.
+9: Cùng với đàn Goong, đàn K'ni cũng là một cây đàn giao duyên, thường được các chàng trai sử dụng để thể hiện tình cảm với người con gái mình yêu mến. Cây đàn này có cơ chế kích âm rất độc đáo, dùng khoang miệng của người chơi làm bầu cộng hưởng, tạo nên âm sắc gần giống như giọng người.
+10: Đàn K'ni là một đàn dây kéo, nhưng không phát âm trực tiếp. Sóng âm được truyền qua một dây nối vào nam đàn. Người ta ngậm vào giữa hai hàm răng, khi người ta kéo lên thì âm thanh nó rung lên đầy dậy, nó tạo ra âm thanh và kết hợp với giọng hát. Vì thế, bao giờ cũng vừa hát, vừa kéo đàn, tạo ra hai cái âm thanh đối lập nhau.
+11: Là một nhạc cụ được nhiều người biết đến. Đàn T'rưng gồm một bộ các ống tre lồ ô, hay nứa dài ngắn khác nhau, mỗi ống cho một cao độ. Tại làng Mo Hra, một ngôi làng của người Ba Na ở Gia Lai này, đàn T'rưng trở thành một phần không thể thiếu trong cuộc sống của họ. Từ một cây đàn sinh ra trong lao động treo trên chòi rẫy để xua đuổi muông thú, đàn T'rưng đã trở thành phương tiện giải trí của con người, là một nhạc cụ biểu diễn mang tính nghệ thuật.
+12: Ở Tây Nguyên, nhạc cụ phân giới tính rất rõ. Theo cổ truyền, đàn bà không bao giờ chơi đàn T'rưng, đàn T'rưng là nhạc cụ của đàn ông. Tùy từng tộc người, người ta thường treo trên rẫy, treo một đầu ở trên chòi. Nhưng cũng có nơi như đồng bào Ba Na lại treo ngang, rồi hai người đứng đối mặt với nhau cùng chơi. Một người chơi phần giai điệu phía trên cao, người chơi phần đệm dưới thấp. Đây là lối diễn tấu của T'rưng cổ truyền.
+13: Nếu như xưa kia, đàn Goong, đàn K'ni và đàn T'rưng là nhạc cụ chỉ dành cho đàn ông, thì K'lông Pút là loại đàn chỉ dành cho phụ nữ, phổ biến ở các tộc người Xơ Đăng, Gia Rai và Ba Na. Trong dân gian, K'lóng Pút chỉ có 5 ống nứa to, rỗng 2 đầu. Mỗi ống cho một cao độ cơ bản, thường do 2-4 người sử dụng. Khi chơi, người ta chia nhau đứng ở hai đầu ống, dùng bàn tay khum lại, vỗ mạnh để lùa luồng không khí vào lòng ống tạo ra âm thanh.
+14: Đàn K'lóng Pút của người Xơ Đăng, người Gié Triêng nguyên thủy chỉ là ống đựng lúa. Một đầu rỗng, còn một đầu người ta chọc lỗ, để khi chọc xuống, ném một, hai hạt lúa nó rơi ra thôi. Thế nhưng khi trên rẫy, không có gì để giải trí, thì họ kê lên đùi, rồi vỗ hai đầu đối đáp với nhau, ngược nhịp nhau, đó là thú âm nhạc giải trí, nhưng dần dần nó thành một thú nghệ thuật.
+15: Nhạc cụ tre nứa của các tộc người trên núi rừng Tây Nguyên còn có rất nhiều loại đa dạng và phong phú. Mỗi vùng đất, mỗi dân tộc lại có thêm những sáng tạo cho riêng mình. Khi các nhạc cụ cũng hòa tấu với nhau, âm thanh đa dạng của từng loại đàn tạo nên một không gian âm nhạc kỳ diệu và lôi cuốn.
+16: Chúng ta biết rằng, để đồng tấu nhạc cụ đã thành một vấn đề phát triển cao rồi. Nhưng để các nhạc cụ đó hòa tấu với nhau như thế nào, để đánh dấu một phương thức phát triển cao hơn, đó là kết cấu dàn nhạc. Kết cấu dàn nhạc được đánh giá là một trong những sự phát triển ở tầng bậc cao của âm nhạc. Và đây chúng ta thấy tổ chức dàn nhạc của người Tây Nguyên được hình thành một cách rất tự nhiên trong cuộc sống, đó chính là điều rất đặc sắc.
+17: Ngày nay trên nhiều buôn làng Tây Nguyên thưa vắng dần những tiếng đàn cổ truyền, nhưng Nghệ nhân ưu tú Y Sinh vẫn giữ nguyên niềm say mê với các loại nhạc cụ của dân tộc mình. Căn nhà nhỏ của người nghệ nhân Xơ Đăng có rất nhiều cây đàn làm từ tre nứa. Đây cũng là nơi bà truyền tình yêu âm nhạc dân gian cho mọi người và những thế hệ tiếp nối mình.
+18: Ước muốn của tôi từ rất lâu rồi, muốn đào tạo cho các em để dạy lại về các loại nhạc cụ. Không riêng đàn K'lóng Pút, kể cả đàn T'rưng, khèn và đàn môi...
+19: Tôi quyết tâm sẽ giữ gìn bản sắc của dân tộc. Vì nếu không quyết tâm truyền dạy cho con cháu, tôi sợ nó sẽ mai một. Núi rừng Trường Sơn Tây Nguyên từ bao đời nay đồng vọng tiếng chiêng cồng trầm hùng, lời hát kể sử thi và không thể thiếu những bản tình ca từ các loại nhạc cụ tre, nứa. Những cây đàn tuy đơn sơ nhưng mang tính nghệ thuật đặc sắc, phản ánh tâm hồn phóng khoáng và nghệ sĩ của những cư dân trên miền cao nguyên đất đỏ bao la.
+---
+Output (only the JSON object, nothing else):

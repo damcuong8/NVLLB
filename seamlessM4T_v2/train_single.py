@@ -283,33 +283,33 @@ def main(config: TrainingConfig | None = None):
         
         # Load checkpoint
         try:
-            # Try DCP checkpoint first (resume_training_state)
-            resume_metadata = resume_training_state(
+            # Prefer generic loader first: it auto-detects pytorch_model.bin vs DCP.
+            resume_metadata = load_checkpoint(
                 checkpoint_path=checkpoint_path,
                 model=model,
                 optimizer=optimizer,
                 scheduler=scheduler,
                 config=config,
                 dataloader=train_dataloader,
-                scaler=None,  # Will be set in trainer
+                strict=False,
             )
-            logger.info(f"✓ Resumed from DCP checkpoint: step={resume_metadata.get('step', '?')}, "
+            logger.info(f"✓ Resumed from checkpoint: step={resume_metadata.get('step', '?')}, "
                        f"global_step={resume_metadata.get('global_step', '?')}, "
                        f"stage={resume_metadata.get('stage', '?')}")
         except Exception as e:
-            # Fallback to regular checkpoint loading
-            logger.warning(f"Failed to resume from DCP checkpoint, trying regular load: {e}")
+            # Fallback to DCP explicit path (legacy compatibility).
+            logger.warning(f"load_checkpoint failed, trying DCP resume_training_state: {e}")
             try:
-                resume_metadata = load_checkpoint(
+                resume_metadata = resume_training_state(
                     checkpoint_path=checkpoint_path,
                     model=model,
                     optimizer=optimizer,
                     scheduler=scheduler,
                     config=config,
                     dataloader=train_dataloader,
-                    strict=False,
+                    scaler=None,  # Will be set in trainer
                 )
-                logger.info(f"✓ Resumed from regular checkpoint: step={resume_metadata.get('step', '?')}, "
+                logger.info(f"✓ Resumed from DCP checkpoint: step={resume_metadata.get('step', '?')}, "
                            f"global_step={resume_metadata.get('global_step', '?')}, "
                            f"stage={resume_metadata.get('stage', '?')}")
             except Exception as e2:

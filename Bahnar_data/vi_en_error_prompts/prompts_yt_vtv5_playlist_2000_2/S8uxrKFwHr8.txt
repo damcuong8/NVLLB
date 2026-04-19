@@ -1,0 +1,35 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Thưa quý khán giả, nhắc đến lúa mùa là nhắc đến ký ức xa xăm cách đây hàng chục năm. Bối cảnh hiện nay, nông dân ở ĐBSCL đã chuyển sang trồng các giống lúa cao sản, ngắn ngày, thâm canh tăng vụ, vì năng suất và giá trị cao hơn gấp nhiều lần.
+1: Chính vì điều này mà lúa mùa gần như không còn trên những cánh đồng ở ĐBSCL. Thế nhưng, với tình cảm đặc biệt, mới đây, lúa mùa đã được phục dựng lại bởi một kỹ sư nông nghiệp ở Kiên Giang. Không chỉ thế, tất cả những gì liên quan đến văn hóa lúa mùa đều được ông dày công nghiên cứu, sưu tầm, bảo tồn và giới thiệu đến du khách gần xa.
+2: Đầu năm 2017, sau hơn 10 năm chuẩn bị, 100 hạt giống lúa mùa từ sự hỗ trợ của Viện nghiên cứu phát triển ĐBSCL, Trường Đại học Cần Thơ được kỹ sư Lê Quốc Việt - Trưởng phòng Nông nghiệp huyện Châu Thành, tỉnh Kiên Giang giao trọng trách. Quê hương náo nức được tái hiện, phần nào nguyên mẫu mà nông dân trao vùng này làm cách đây hơn 30 năm.
+3: Từ những hạt giống quý ít ỏi ban đầu, nay lượng giống đã đủ để phủ kín 2,5 ha đất nơi đây.
+4: Một loại nông cụ có chức năng gần như liềm, còn theo người Khmer gọi nó là kén điều. Hỏi trước có làm lúa này, giờ không làm nữa vì năng suất thấp. Nhưng bù lại cơm nó ngọt hơn, cái vị không sử dụng hóa chất. Lúa sau khi thu hoạch, được giã từng bồ và trải qua nhiều công đoạn khác nữa mới thành gạo.
+5: Để có được những hạt gạo lúa mùa thơm ngon thật quá khó, nhưng lợi nhuận mang lại chẳng bao nhiêu, vậy mà ông Việt vẫn quyết tâm làm. Bởi hiểu điều thị trường đang cần, cũng như khát vọng mà người trồng lúa ở ĐBSCL đang hướng đến.
+6: Tôi mong muốn nhân rộng mô hình này trước là ở Kiên Giang, sau là ra nhiều tỉnh khác để lúa gạo Việt Nam ngon và sạch hơn. Trồng lúa mùa không cần chăm sóc nhiều. Cây lúa sinh trưởng khỏe mạnh trong nước lũ mà không cần phải bón phân, nó thấm hút chất phù sa từ nguồn nước nổi mang về.
+7: Dưỡng chất từ tự nhiên giúp người nông dân hạn chế việc sử dụng các loại phân bón hóa chất. Kỹ thuật canh tác truyền thống này đang được xem là phương pháp sản xuất lúa gạo bền vững và thân thiện môi trường đối với các nước ở hạ lưu sông Mê Kông. Những ngày ruộng lúa vào vụ thu hoạch, bà con nông dân có dịp sống lại không khí ngày xưa rộn ràng, vui tươi. Tiếng gặt, đập lúa hòa cùng tiếng cười của các mẹ, các chị, các anh tràn đồng. Tiếng xay lúa bên bờ ruộng, tiếng giã gạo theo nhịp chày đôi. Tất cả đã tái hiện sinh động hình ảnh thu hoạch lúa mùa của làng quê Nam Bộ trước đây, gợi lại trong lòng nhiều lão nông một đời gắn bó với cây lúa mùa.
+8: Kỹ sư Lê Quốc Việt đã đầu tư xây dựng hoàn chỉnh nhà trưng bày nông cụ, cơ sở hạ tầng khuôn viên, sưu tầm, tìm kiếm những nông cụ sản xuất cũ từ thời xa xưa. Để hiểu rõ hơn về Khu bảo tồn lúa mùa độc nhất vô nhị ở Miền Tây này, chúng tôi đã có cuộc trao đổi với ông Lê Quốc Việt, mời quý khán giả cùng theo dõi.
+9: Xuất phát từ ý tưởng nào mà anh lại cho ra đời Khu bảo tồn văn hóa lúa mùa của mình không? Do đó, nét văn hóa in sâu trong ký ức của mình.
+10: Tôi thấy rằng, văn hóa lúa mùa của ông bà mình có cái gì đó rất hay, tích tụ hàng trăm năm nên tôi muốn phục dựng để con cháu mai sau biết được ông bà mình làm và sống như thế nào? Tức là mình muốn bảo tồn văn hóa lúa mùa đúng không?
+11: Tuy nhiên, khi đến đây thì du khách sẽ được chiêm ngưỡng, tham quan hay tìm hiểu những cái gì để người ta biết đó là văn hóa của lúa mùa anh? Khi đến đây, du khách sẽ được xem những nông cụ sản xuất, những công cụ đánh bắt cá như thế nào. Người ta sẽ ra đồng trải nghiệm các hoạt động trên đồng.
+12: Mình sẽ tạo cho người ta môi trường như muốn ăn các loại rau đồng có thể tự đi kiếm, tự nấu cơm bằng củi để trải nghiệm lại hay những giao tiếp của ông bà xưa. Làm sao cho nó càng giống nguyên bản càng là điểm nhấn mà tìm đến văn hóa lúa mùa xưa.
+13: Em còn nghe nói anh đã phục dựng được rất nhiều hoạt động như đập lúa đêm trăng, tham gia đi tát đìa. Anh suy nghĩ như thế nào để phục dựng lại hình ảnh đập lúa đêm trăng thật đẹp như vậy? Khi lúa mùa chín bao giờ cũng gần Tết. Ai cũng tranh thủ làm xong để về nhà sớm ăn Tết. Như vậy thời điểm mùa khô gần Tết nắng nóng nên ông bà mới tranh thủ đập lúa vào những đêm có trăng. Còn những đêm không trăng, người ta đốt những đống lúa nhỏ lấy ánh sáng để đập lúa.
+14: Ngày xưa làm ruộng thường đổi công với nhau, người ta tranh thủ cho xong rồi đi trả công cho người khác để cùng nhau về ăn Tết. Thành ra mới có việc đập lúa đêm trăng.
+15: Trồng lúa là quá trình được đúc kết hàng trăm năm của cộng đồng các dân tộc sinh sống trên vùng đất Nam Bộ.
+16: Trồng lúa mùa là nền tảng chi phối đời sống vật chất, tinh thần của nông dân trong quá trình phát triển từ khi khai phá vùng đất đến những năm 1970. Tất cả hòa quyện tạo thành văn hóa lúa mùa ẩn sâu vào nếp sống, nếp nghĩ của người nông dân xưa.
+17: Trong đó, tình hòa quyện với thiên nhiên và gắn kết cộng đồng là những giá trị quý báu nhất. Việc thay đổi cơ cấu mùa vụ, sử dụng các giống cao sản ngắn ngày, áp dụng các biện pháp kỹ thuật mới để tăng năng suất giúp đảm bảo an ninh lương thực là điều cần thiết.
+18: Mặt khác, đẩy mạnh đầu tư hạ tầng, kỹ thuật hiện đại để xây dựng một nền nông nghiệp tiên tiến cũng là hướng đi đúng đắn đã được định ra.
+19: Rõ ràng, với xu thế hiện nay, không thể hoàn toàn quay lại trồng lúa mùa như ngày xưa, nhưng chúng ta hoàn toàn có thể bảo tồn văn hóa lúa mùa.
+20: Sự phát triển bền vững nào cũng phải dựa trên các giá trị truyền thống. Hiểu biết về quá khứ để vững bước trong tương lai. Qua quá trình lưu giữ đó chắc chắn sẽ phát hiện ra những giá trị tích cực, thích ứng được trong bối cảnh phát triển một nền nông nghiệp tiên tiến. Người tiêu dùng ngày càng quan tâm đến chất lượng và an toàn vệ sinh thực phẩm.
+---
+Output (only the JSON array, nothing else):

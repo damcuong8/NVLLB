@@ -1,0 +1,27 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: - Sao chúng ta không phun thuốc cho nhanh? Anh chỉ phun thuốc khi mật độ sâu non trung bình 2 con/cây ở giai đoạn 2 - 3 tuần sau khi trồng. 3 con trở lên ở giai đoạn 4 đến 7 tuần. Còn anh không được phun thuốc đặc trị sâu tơ khi chúng xuất hiện ở các ngưỡng trên đầu. Anh lại còn phải bắt sâu bằng tay? Anh chịu khó tí đi. Nhà mình trồng rau để ăn và bán cho người khác nữa. - Tâm đã nói thì đến bắp cải cũng phải gật gù. - Được rồi, chịu khó làm đi và em sẽ làm cùng.
+1: - Em Mạnh Vỹ hả cô? - Cháu thấy xe ô tô đây này. - Cô Tinh trông xe để kiếm thêm thu nhập. Sang năm mới có khác, nhà cô cũng có dịch vụ hay đấy. - Cháu cũng có dịch vụ mãi đây. - Cái gì mà mày cú... - Đây, cô xem không? - Cháu cứ úp mở... - Cô cẩn thận này.
+2: - Từ từ thôi, không nổ doàng cái thì chết đấy. - Doàng cái gì? Dưa muối, cải bắp muối. Cái bắp có gì mà cô phải thử. Nhà cô Tinh mấy vai kia. - Cô thử và đánh giá được chất lượng. - Trời ơi, thôi được rồi.
+3: - Nào đưa đây, đưa đây. - Ăn thử phải đàng hoàng chú. Ăn một miếng thì làm sao cô biết được ngon hay không. Để cô thêm miếng dưa bắp cải nữa. Cô thấy thế nào? - Dưa cháu muối đấy. - Được, để cho cô một ít. Ở nhà cô có mấy vai mà. Nói như thế, chú thời gian đâu mà muối dưa, suốt ngày ngồi đây bán hàng. - Nhưng cô thấy dưa muối cháu làm ngon không? - Được. Cháu khéo tay đấy.
+4: Thôi được rồi, cô yên tâm, bây giờ cô chờ đấy, cháu về nhà và lấy dưa bắp cải muối cho cô ngay. - Thôi, để luôn có cơ hội đưa này. Cháu mang cải bắp đi dọc làng cho mọi người ăn thử. Ai chê, cháu mắng vào mặt.
+5: - Ăn ngon, cháu mới về nhà lấy dưa bắp cải để bán. - Chuyện! Cháu mà lại... - Được rồi, bây giờ thế này... - Về nhà và lấy cho cô 9.000 đồng dưa bắp cải muối. - Sao cô không mua cả 10.000 đồng mà lại 9.000 đồng? 10.000 đồng với 9.000 đồng thì cũng như thế. Mua 9.000 đồng vẫn tiết kiệm được 1.000 đồng. Vợ của bác Dân Êu.
+6: Già rồi hay giật mình thế. Này, cơm của bà đây. Ngon tuyệt cú mèo đây. Này, tôi đang dọn dẹp đây, mang cơm ra làm cái gì? - Đằng nào dọn xong tôi về nhà và ăn cho nóng hổi. Tranh thủ thời gian rỗi. Dạo này buổi tối con trai và con gái ở thôn hay đi chơi và tìm hiểu nhau. Bà cụ tranh thủ bán hàng, gặp đôi trai gái nào mà con trai phóng khoáng, có thể mua hết đồ luôn. Ông tính toán nhỉ. Công nhận đấy, hôm nay bà mua dưa bắp cải muối tôi ăn sao ngon thế.
+7: - Ông biết là của ai không? - Dưa của nhà thằng Bình đấy. Thằng Bình khéo tay lắm. Bà ơi, dưa cải bắp ngon thế. Bà học thằng Bình muối mấy bình dưa bắp cải cho nhà mình. - Được rồi, tôi làm một vai to ông ăn cho đã được chưa? - Dưa bắp cải cũng phải muối mới chín ngon được.
+8: Mang đến tận nhà cũng phải lần lượt. Nhà bác gọi sau thì phải đến sau. Cứ ăn cơm trước đi, lát ăn dưa cũng được. - Bình ơi, cháu đi đâu đấy? - Cháu đi giao hàng dưa bắp cải muối. - Ngồi đây xem nào. Ngồi xuống! - Biết rồi, biết tài của anh muối dưa rồi. - Đấy, khéo không? - Dưa được đấy. Hôm nay bác ăn 3 bát cơm liền. Dưa cháu muối công nhận ngon tuyệt vời.
+9: - Nhanh lên cho cháu còn đi giao hàng, cháu vội lắm. - Thôi bác tranh thủ hỏi cái này. Bác Tình muốn muối dưa. Cháu có kinh nghiệm truyền đạt cho bác ấy biết với.
+10: - Riêng kinh nghiệm, cháu phải suy nghĩ. - Bây giờ muốn suy nghĩ, muốn trả công như thế nào? Cái Tâm nhà bác khéo người, được lắm ý. Cháu hướng dẫn cho bác Tình cách muối dưa.
+11: Mọi việc sẽ đâu vào đấy hết.
+12: Cháu cũng kính thưa cô. Riêng việc này cháu nói thật với bác là giấy rách cũng phải giữ lấy lề. Nhà phải có nóc, nên cháu xin phép về nhà để hỏi ý kiến mẹ cháu. - Mà ý nghĩ thế là được đấy. Đừng có giao lưu với mấy thằng không vợ con gì cả. Bác thấy chúng nó cứ hâm hâm dở dở kiểu gì. Không bác ơi, không phải vấn đề đấy, vì thực ra mẹ cháu muối dưa bắp cải.
+---
+Output (only the JSON array, nothing else):

@@ -1,0 +1,39 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Kính thưa quý vị và các bạn! Là xã vùng sâu, vùng xa của huyện, đường sá chủ yếu là đường đất, thường sạt lở về mùa mưa, trình độ dân trí thấp. Sự giao hòa văn hóa diễn ra chậm, nên hiện nay nhiều phong tục tập quán phong phú độc đáo của nhân dân các dân tộc trên địa bàn đã được lưu giữ và bảo tồn, đặc biệt là một số phong tục tập quán, như kiến trúc nhà ở, trang phục, các lễ cúng... Cộng đồng Cờ Lao tuy nhỏ bé,
+1: nhưng họ luôn nỗ lực gìn giữ truyền thống, duy trì bản sắc độc đáo của mình. Từ thế hệ này sang thế hệ khác, những nét đẹp trong đời sống, sản xuất, tinh thần của người Cờ Lao vẫn được trao truyền để góp thêm sắc màu cho bức tranh thiên nhiên hùng vĩ và bức tranh văn hóa đa dạng của đất nước Việt Nam.
+2: Mời quý vị và các bạn đến thăm cộng đồng Cờ Lao sinh sống tại huyện Đồng Văn, Yên Minh và Hoàng Su Phì, Hà Giang.
+3: Là một trong những tộc người có dân số ít của cả nước, chỉ khoảng 4.000 người, cộng đồng Cờ Lao sinh sống chủ yếu ở các huyện Đồng Văn, Yên Minh và Hoàng Su Phì, Hà Giang.
+4: Căn cứ vào một số thư tịch hiện còn lưu giữ trong các hộ gia đình người Cờ Lao và các bài cúng, người Cờ Lao có nguồn gốc từ tỉnh Quý Châu, Trung Quốc. Họ di cư tới Việt Nam từ cuối thế kỷ 17, đầu thế kỷ 18 và trở thành một phần trong nền văn hóa đa dạng, bản sắc của cộng đồng các dân tộc Việt Nam.
+5: Người Cờ Lao cư dân sinh sống rất khó khăn nơi sườn dốc, nên họ sử dụng canh tác những hốc đá. Bên cạnh ngô có đậu răng ngựa, đậu Hà Lan... Những canh tác ở hốc đá rất khó khăn, vất vả, nhưng chính đây là điểm sáng của người Cờ Lao ứng xử với môi trường tự nhiên. Người Cờ Lao sáng tạo ra các hệ thống canh tác, nghi thức canh tác độc đáo trong nông nghiệp và người Cờ Lao luôn khắc phục mọi khó khăn trong thiên nhiên, dựa vào tự nhiên để sinh sống.
+6: Người Cờ Lao coi trồng trọt là phương thức sản xuất chủ yếu của mình. Với nhóm người Cờ Lao sống ở vùng cao núi đá, ngô là lương thực chính. Cứ sau mỗi mùa thu hoạch, ngô lại được đồng bào Cờ Lao phơi trên những hiên nhà hay gác bếp chỗ thật khô để đem đi làm mèn mén.
+7: Mèn mén là món ăn bình dị, nhưng thuận tiện và thơm ngon của những cư dân sinh sống trên vùng đất có khí hậu khắc nghiệt.
+8: Người Cờ Lao thừa hưởng và lưu giữ kho tàng âm nhạc dân gian phong phú. Họ là những người yêu tiếng đàn, tiếng hát và có thể cất lời ca ở bất cứ đâu.
+9: Người dân Cờ Lao ở thôn Ngàm Sooc, xã Mậu Duệ, huyện Yên Minh còn thành lập được một đội văn nghệ. Qua những buổi sinh hoạt giao lưu, họ có cơ hội truyền dạy cho nhau cách chơi các loại nhạc cụ truyền thống và những bài dân ca của dân tộc mình. Dân ca Cờ Lao rất đa dạng, từ hát đối đáp, hát mời rượu đến hát mừng vụ mùa, trong đó quen thuộc nhất là hát giao duyên giữa người nam và người nữ.
+10: Trong cộng đồng người Cờ Lao có nhiều người thuộc và biết hết các làn điệu dân ca cổ. Dân ca gắn bó với họ từ đời sống sinh hoạt thường ngày đến các hoạt động tín ngưỡng tâm linh.
+11: Trong dân ca của người Cờ Lao, ngay từ bé mới sinh ra đến khi nhắm mắt xuôi tay, họ được tắm mình trong dòng suối dân ca. Khi mới ra đời, đứa bé được bà mẹ hát ru. Lớn lên một chút, người Cờ Lao hát đồng dao, và những trò chơi đồng dao. Người Cờ Lao đều có những điệu hát mang tính dân ca, đưa tiễn người sang phía bên kia, nên dân ca của người Cờ Lao rất phong phú.
+12: Người Cờ Lao gồm ba nhóm. Xưa kia, nhóm Cờ Lao Xanh và Cờ Lao Trắng di dọc theo sông Chảy đến định cư tại vùng đất Đồng Văn, Yên Minh. Một nhóm theo sông Nho Quế xuống Hoàng Su Phì hình thành nên nhóm Cờ Lao Đỏ như ngày nay.
+13: Gia đình bà Vàng Thị Tý, xã Túng Sán, huyện Hoàng Su Phì còn lưu giữ chiếc váy cổ được làm từ lông cừu đã lưu truyền qua hơn 10 thế hệ. Đây là chiếc váy cổ duy nhất còn lại của đồng bào Cờ Lao, là căn cứ chứng minh nguồn gốc của người Cờ Lao Đỏ tại vùng đất này.
+14: Chiếc váy này là của dân tộc Cờ Lao từ các cụ già ở Quý Châu mang về đây. Chiếc váy này màu đỏ. Căn cứ theo chiếc váy màu đỏ này, dân tộc Cờ Lao sống ở xã Tùng Sán là dân tộc Cờ Lao Đỏ.
+15: Trong cuộc đời mỗi người Cờ Lao từ khi sinh ra đến khi nhắm mắt về với tổ tiên có nhiều nghi lễ quan trọng, đó là lễ đặt tên, lễ trưởng thành, lễ cưới, lễ tang...
+16: Hôm nay, thầy cúng Vần Chá Pó và mọi người đang chuẩn bị cho lễ trưởng thành của anh Vần Mí Xi, xã Sính Lủng, huyện Đồng Văn.
+17: Quá trình thực hiện nghi lễ, thầy cúng Vần Chá Pó cúng báo về việc đặt lại tên cho gia chủ và cầu mong tổ tiên phù hộ gia chủ được bình an, khỏe mạnh, làm ăn thuận lợi. Anh Vần Mí Xi là người thực hiện nghi lễ cuối cùng trước khi chính thức được gia đình hai bên và cộng đồng công nhận là người trưởng thành. Hôm nay, tôi rất phấn khởi, được mời bố mẹ, gia đình nội ngoại cùng toàn thể các ông bà, bác, cô và các em đến dự ngày lễ trọng đại của tôi.
+18: Hôm nay, tôi chính thức đổi tên Vần Mí Xi thành Vần Pháy Si. Từ giờ trở đi, lúc nào tôi cũng là Vần Pháy Si. Ai cũng gọi tôi là Vần Pháy Si.
+19: Người Cờ Lao quan niệm lễ trưởng thành là dấu mốc đặc biệt trong đời người. Mọi người đều đến chung vui và tổ chức hát dân ca chúc mừng gia chủ. Người Cờ Lao có hai lần đặt tên. Khi sinh ra được 3 ngày, người dân đặt tên cho cháu. Sau khi lớn lên, họ làm lễ đặt tên trưởng thành, thay tên đệm để gọi theo tên trưởng thành.
+20: Người con đó thể hiện mình đã lớn lên và làm chủ gia đình trong cộng đồng.
+21: Những người Cờ Lao dù sinh sống trong điều kiện không mấy thuận lợi, nhưng họ vẫn vươn lên làm chủ cuộc sống của mình nơi vùng cao nguyên đá. Thế hệ trẻ người Cờ Lao hôm nay không chỉ năng động phấn đấu, học tập, mà còn có khát vọng xây dựng cộng đồng quê hương mình.
+22: Chị Lưu Thị Hòa là một người con của dân tộc Cờ Lao. Sau khi tốt nghiệp Đại học, chị Hòa quyết định quay về Đồng Văn, nơi mình sinh ra để khởi nghiệp về lĩnh vực nông nghiệp sạch. Chị Hòa thành lập Hợp tác xã Tân Mỹ với các thành viên đều là người dân tộc thiểu số, gầy dựng mô hình nuôi trồng và cung cấp các loại nông sản đặc trưng của Hà Giang.
+23: Chủ yếu cung cấp cho các tỉnh lân cận và nhiều thị trường, vì nhu cầu hoa quả, rau sạch rất thiết yếu trong cuộc sống hiện đại.
+24: Cộng đồng Cờ Lao tuy nhỏ bé, nhưng họ luôn nỗ lực gìn giữ truyền thống, duy trì bản sắc độc đáo của mình. Từ thế hệ này sang thế hệ khác, những nét đẹp trong đời sống, sản xuất, tinh thần của người Cờ Lao vẫn được trao truyền để góp thêm sắc màu cho bức tranh thiên nhiên hùng vĩ hay bức tranh văn hóa đa dạng của đất nước Việt Nam.
+---
+Output (only the JSON array, nothing else):

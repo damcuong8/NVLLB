@@ -47,6 +47,7 @@ def train(config: dict):
             max_seq_length=config["max_seq_length"],
             load_in_4bit=config["load_in_4bit"],
             full_finetuning=config["full_finetuning"],
+            cache_dir=config.get("cache_dir"),
         )
     )
     model = attach_lora_for_audio_and_lm(model, config)

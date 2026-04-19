@@ -1,0 +1,42 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Kính chào quý vị và các bạn! Mời quý vị và các bạn theo dõi Chương trình tiếng Bahnar của Đài Truyền hình Việt Nam.
+1: Thưa quý vị và các bạn! Bản Kê nằm ở thượng nguồn sông Gianh, thuộc địa phận xã Lâm Hóa, huyện Tuyên Hóa, tỉnh Quảng Bình, với diện tích 749ha và có dân số là 424 người. Đây là 1 trong 3 bản của người Mã Liêng, một nhánh người thuộc dân tộc Chứt của nước ta. Người Mã Liêng từng sống du canh, du cư trên các sườn núi trên dãy Trường Sơn. Từ khi quây quần lại ở bản Kê, bà con không chỉ ổn định cuộc sống trên ruộng nương của mình, mà giờ đây còn tràn đầy hy vọng khi được học làm kinh tế để phát triển hơn, ấm no hơn.
+2: Bản Kê cách đây 6 năm, cứ mùa mưa lũ thì dân bản gần như bị cô lập với bên ngoài. Phương tiện đi vào đến bến chỉ có con đò đi ngang sông Gianh, nên ở bến có tiền cũng không ai mua xe máy. Cứ mưa lũ lên, học sinh ở bản lại nghỉ học.
+3: Nhưng rồi, nhờ có các cơ chế, chính sách phát triển kinh tế, văn hóa và an sinh xã hội của Đảng và Nhà nước, các bản của người Mã Liêng nói chung và bản Kê nói riêng đã từng ngày thay da đổi thịt.
+4: Năm 2016, bản Kê được hỗ trợ làm cầu treo do Bộ Giao thông vận tải trực tiếp làm, sau khi làm cầu, được sự quan tâm của cấp trên, tiếp tục đầu tư hệ thống đường giao thông, xây dựng nhà văn hóa cộng đồng và các cơ sở giáo dục, đặc biệt là các trường học. Năm vừa qua, bản Kê còn được hỗ trợ 2 tỷ đồng từ nguồn hỗ trợ xây dựng NTM để làm công trình nước sạch.
+5: Cuối tháng 5, gặt xong lúa, bè xong ngô, bà con Mã Liêng ở bản Kê lại bắt tay vào thu hoạch lạc.
+6: Năm 2013, là vụ thu hoạch lạc đầu tiên của đồng bào, thời điểm đó tiền bán lạc mỗi hộ thu về cả chục triệu đồng nên ai cũng phấn khích. Bà con cũng từ đó gắn bó với đất đai quanh bản. Lạc này mình thu hoạch xong, mình ăn hay là bán cho ai vậy cô? Một nửa để ăn, một nửa để bán.
+7: Mình bán được bao nhiêu tiền 1kg cô? Người ta đến tận nơi mua hay mình phải chở đi? Người ta đến tận nơi mua luôn.
+8: Mình có được hỗ trợ về giống hay kỹ thuật để trồng cho năng suất để được nhiều lạc, nhiều ngô, nhiều đậu xanh không?
+9: Có ạ. Nhà nước, với trung tâm hỗ trợ cho mình, mình mới biết làm trong ruộng, trong vườn và trong núi nữa.
+10: Mình còn đi rừng không chú? Vâng, vâng đi rừng. Thế mình đi rừng vào lúc nào? 6h sáng đi, 7h tối về. Mình đi rừng thì mình sẽ làm gì ở trong rừng, mình thu hoạch cái gì hay mình kiếm cái gì? Kiếm lá mây, mật ong...
+11: Mình có đi rừng thường xuyên không? Có, nhưng khi làm mùa xong mới đi.
+12: Thế thu nhập kiếm được ở trong rừng so với việc trồng lúa, trồng lạc, trồng ngô thì cái nào được nhiều hơn? Làm mùa được nhiều hơn khi đi rừng, chỉ đi một buổi, hai buổi thôi, vì có ngày được, có ngày không.
+13: Xã Lâm Hóa có hàng trăm hecta rừng khoanh nuôi bảo vệ, trong đó có 75ha được cấp cho cộng đồng người Mã Liêng. Bên cạnh công tác quản lý và phát triển rừng, người dân được phép khai thác nguồn lâm sản phụ ngoài gỗ theo quy định của pháp luật. Tuy nhiên, do tỷ lệ rừng giao cho bà con còn chưa nhiều, chính quyền địa phương đã có chính sách đưa các dự án nhằm tăng cường hướng dụng từ rừng về bản để bà con đảm bảo đời sống kinh tế.
+14: Trước đây, bà con dân bản Mã Liêng ở Lâm Hóa, chỉ hái măng nứa về ăn hoặc bán cho thương lái.
+15: Không ai nghĩ rằng, một ngày cây măng mà bà con thân thuộc lại có thể trở thành món măng khô đặc sản mang tên của dân tộc mình.
+16: Nhờ có chương trình của dự án quản trị đất đai khu vực sông Mekong, người Mã Liêng đã tận dụng được tri thức bản địa của mình, kết hợp với ứng dụng khoa học kỹ thuật để sản xuất hàng hóa có giá trị.
+17: Tôi tên là Cao Thùy Vân, sinh năm 1996, là tổ trưởng tổ hợp tác và cộng đồng Mã Liêng, bản Kê. Mỗi khi đến mùa vụ làm măng khô Mã Liêng, chúng tôi sẽ họp tổ lại và phân công từng thành viên một.
+18: Từ tháng 7-10 là măng chín, lúc nào thu mua măng là phải đảm bảo măng non, không quá già, phải tươi, măng không bị sần, vàng, vì khi mình luộc lên vào nhà máy sấy nó không được đẹp.
+19: Cắt măng, chẻ măng, rồi đổ vào nồi đun khoảng 30 phút, sau đó, mình sẽ vớt ra.
+20: Mình phải đơn giản nhất các công nghệ, nhưng vẫn đạt được hiệu quả. Ví dụ như nhà sấy măng khô Mã Liêng của chúng tôi sử dụng năng lượng tái tạo, năng lượng tự nhiên, năng lượng Mặt Trời, những gắn thêm hệ thống quạt gió để đảm bảo nhiệt độ trong đó đảm bảo, để tạo ra một sản phẩm tốt hơn khi bà con phơi tự nhiên ngoài nắng, như vậy bà con vừa vận hành tốt và vừa sử dụng đơn giản, nhưng sản phẩm vẫn đạt được chất lượng.
+21: Sau hai năm đi vào hoạt động, mô hình thí điểm sản xuất măng khô Mã Liêng đã chứng minh được hiệu quả nhất định. Vào vụ thu hoạch, bình quân mỗi người khai thác măng được trả 250.000-300 nghìn đồng/ngày công hái măng.
+22: Sản phẩm cũng được dự án hỗ trợ về đầu ra, được bao tiêu sản phẩm nên bà con yên tâm sản xuất.
+23: Đây là một trong những giá trị sản phẩm ngoài rừng để bà con nhân dân đi khai thác về để làm măng khô, tạo thành một chuỗi giá trị. Đặc biệt trong thời gian vừa qua, được Ủy ban nhân dân tỉnh công nhận sản phẩm OCOP 3 sao của tỉnh. Trong thời gian tới, chúng tôi tiếp tục duy trì mô hình này và sẽ có kế hoạch trồng thêm các loại cây măng khác. Nhiều người vẫn chưa biết đến sản phẩm măng khô Mã Liêng, nên chúng tôi muốn quảng bá để có nhiều người biết về sản phẩm này nhiều hơn, để có nguồn thu mua nhiều hơn nữa.
+24: Để chúng tôi làm nhiều thêm để có thu nhập cho bà con.
+25: Nhìn ngắm bản Kê trong dáng vẻ mới, xinh xắn như một bông hoa rừng, và lắng nghe không khí sôi nổi bàn chuyện làm kinh tế của người dân. Chúng tôi cảm nhận được những tia nắng mới của ấm no và hạnh phúc rồi sẽ ngày một tươi thắm ở vùng đất này.
+26: Đây cũng là một giải pháp để nâng cao trách nhiệm của người Mã Liêng trong việc giữ rừng bền vững và xây dựng cuộc sống mới ở bản. Bây giờ, bà con đã hiểu biết nhiều rồi. Bà con không cho người dân vào rừng để chặt phá, sẽ mất nước, không có nước để mình uống, nên mình phải bảo vệ rừng để có măng hái về để cho nhà máy thu mua.
+27: Mình đi kiểm tra rừng, rừng vẫn yên không ai chặt phá thì mình mới về. Mình bảo vệ rừng để lấy gỗ làm nhà, mình đi giữ nguồn nước, mình giữ rừng để có măng để ăn để bán...
+---
+Output (only the JSON array, nothing else):

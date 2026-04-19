@@ -5,7 +5,7 @@ Extracted from train_kaggle.py for better modularity
 
 import re
 import logging
-from typing import Optional, List, Tuple, Dict
+from typing import Optional, List, Tuple
 
 import torch
 import torch.nn as nn
@@ -15,141 +15,6 @@ from configs import TrainingConfig
 
 logger = logging.getLogger(__name__)
 
-
-# ---------------------------------------------------------------------------
-# Optimizer (MuonAdamW, single GPU only)
-# ---------------------------------------------------------------------------
-
-polar_express_coeffs = [
-    (8.156554524902461, -22.48329292557795, 15.878769915207462),
-    (4.042929935166739, -2.808917465908714, 0.5000178451051316),
-    (3.8916678022926607, -2.772484153217685, 0.5060648178503393),
-    (3.285753657755655, -2.3681294933425376, 0.46449024233003106),
-    (2.3465413258596377, -1.7097828382687081, 0.42323551169305323),
-]
-
-@torch.compile(dynamic=False, fullgraph=True)
-def adamw_step_fused(p, grad, exp_avg, exp_avg_sq, step_t, lr_t, beta1_t, beta2_t, eps_t, wd_t):
-    p.mul_(1 - lr_t * wd_t)
-    exp_avg.lerp_(grad, 1 - beta1_t)
-    exp_avg_sq.lerp_(grad.square(), 1 - beta2_t)
-    bias1 = 1 - beta1_t ** step_t
-    bias2 = 1 - beta2_t ** step_t
-    denom = (exp_avg_sq / bias2).sqrt() + eps_t
-    step_size = lr_t / bias1
-    p.add_(exp_avg / denom, alpha=-step_size)
-
-@torch.compile(dynamic=False, fullgraph=True)
-def muon_step_fused(stacked_grads, stacked_params, momentum_buffer, second_momentum_buffer,
-                    momentum_t, lr_t, wd_t, beta2_t, ns_steps, red_dim):
-    # Nesterov momentum
-    momentum = momentum_t.to(stacked_grads.dtype)
-    momentum_buffer.lerp_(stacked_grads, 1 - momentum)
-    g = stacked_grads.lerp_(momentum_buffer, momentum)
-    # Polar express orthogonalization
-    X = g.bfloat16()
-    X = X / (X.norm(dim=(-2, -1), keepdim=True) * 1.02 + 1e-6)
-    if g.size(-2) > g.size(-1):
-        for a, b, c in polar_express_coeffs[:ns_steps]:
-            A = X.mT @ X
-            B = b * A + c * (A @ A)
-            X = a * X + X @ B
-    else:
-        for a, b, c in polar_express_coeffs[:ns_steps]:
-            A = X @ X.mT
-            B = b * A + c * (A @ A)
-            X = a * X + B @ X
-    g = X
-    # NorMuon variance reduction
-    beta2 = beta2_t.to(g.dtype)
-    v_mean = g.float().square().mean(dim=red_dim, keepdim=True)
-    red_dim_size = g.size(red_dim)
-    v_norm_sq = v_mean.sum(dim=(-2, -1), keepdim=True) * red_dim_size
-    v_norm = v_norm_sq.sqrt()
-    second_momentum_buffer.lerp_(v_mean.to(dtype=second_momentum_buffer.dtype), 1 - beta2)
-    step_size = second_momentum_buffer.clamp_min(1e-10).rsqrt()
-    scaled_sq_sum = (v_mean * red_dim_size) * step_size.float().square()
-    v_norm_new = scaled_sq_sum.sum(dim=(-2, -1), keepdim=True).sqrt()
-    final_scale = step_size * (v_norm / v_norm_new.clamp_min(1e-10))
-    g = g * final_scale.to(g.dtype)
-    # Cautious weight decay + parameter update
-    lr = lr_t.to(g.dtype)
-    wd = wd_t.to(g.dtype)
-    mask = (g * stacked_params) >= 0
-    stacked_params.sub_(lr * g + lr * wd * stacked_params * mask)
-
-
-class MuonAdamW(torch.optim.Optimizer):
-    """Combined optimizer: Muon for 2D matrix params, AdamW for others."""
-
-    def __init__(self, param_groups):
-        super().__init__(param_groups, defaults={})
-        # 0-D CPU tensors to avoid torch.compile recompilation when values change
-        self._adamw_step_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._adamw_lr_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._adamw_beta1_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._adamw_beta2_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._adamw_eps_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._adamw_wd_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._muon_momentum_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._muon_lr_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._muon_wd_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-        self._muon_beta2_t = torch.tensor(0.0, dtype=torch.float32, device="cpu")
-
-    def _step_adamw(self, group):
-        for p in group['params']:
-            if p.grad is None:
-                continue
-            grad = p.grad
-            state = self.state[p]
-            if not state:
-                state['step'] = 0
-                state['exp_avg'] = torch.zeros_like(p)
-                state['exp_avg_sq'] = torch.zeros_like(p)
-            state['step'] += 1
-            self._adamw_step_t.fill_(state['step'])
-            self._adamw_lr_t.fill_(group['lr'])
-            self._adamw_beta1_t.fill_(group['betas'][0])
-            self._adamw_beta2_t.fill_(group['betas'][1])
-            self._adamw_eps_t.fill_(group['eps'])
-            self._adamw_wd_t.fill_(group['weight_decay'])
-            adamw_step_fused(p, grad, state['exp_avg'], state['exp_avg_sq'],
-                            self._adamw_step_t, self._adamw_lr_t, self._adamw_beta1_t,
-                            self._adamw_beta2_t, self._adamw_eps_t, self._adamw_wd_t)
-
-    def _step_muon(self, group):
-        params = group['params']
-        if not params:
-            return
-        p = params[0]
-        state = self.state[p]
-        num_params = len(params)
-        shape, device, dtype = p.shape, p.device, p.dtype
-        if "momentum_buffer" not in state:
-            state["momentum_buffer"] = torch.zeros(num_params, *shape, dtype=dtype, device=device)
-        if "second_momentum_buffer" not in state:
-            state_shape = (num_params, shape[-2], 1) if shape[-2] >= shape[-1] else (num_params, 1, shape[-1])
-            state["second_momentum_buffer"] = torch.zeros(state_shape, dtype=dtype, device=device)
-        red_dim = -1 if shape[-2] >= shape[-1] else -2
-        stacked_grads = torch.stack([p.grad for p in params])
-        stacked_params = torch.stack(params)
-        self._muon_momentum_t.fill_(group["momentum"])
-        self._muon_beta2_t.fill_(group["beta2"] if group["beta2"] is not None else 0.0)
-        self._muon_lr_t.fill_(group["lr"] * max(1.0, shape[-2] / shape[-1])**0.5)
-        self._muon_wd_t.fill_(group["weight_decay"])
-        muon_step_fused(stacked_grads, stacked_params,
-                        state["momentum_buffer"], state["second_momentum_buffer"],
-                        self._muon_momentum_t, self._muon_lr_t, self._muon_wd_t,
-                        self._muon_beta2_t, group["ns_steps"], red_dim)
-        torch._foreach_copy_(params, list(stacked_params.unbind(0)))
-
-    @torch.no_grad()
-    def step(self):
-        for group in self.param_groups:
-            if group['kind'] == 'adamw':
-                self._step_adamw(group)
-            elif group['kind'] == 'muon':
-                self._step_muon(group)
 
 def _is_no_decay_param(param: nn.Parameter, param_name: str) -> bool:
     """Check if parameter should not have weight decay"""
@@ -243,107 +108,7 @@ def _add_param_group(
         }
         if initial_lr is not None:
             group["initial_lr"] = initial_lr
-        group["initial_weight_decay"] = weight_decay
         param_groups.append(group)
-
-
-def _convert_to_muon_adamw_groups(param_groups: List[dict], config: TrainingConfig) -> List[dict]:
-    """Split groups into Muon (2D) and AdamW (others), preserving LR/WD metadata."""
-    muon_beta2 = config.muon_betas[1] if getattr(config, "muon_betas", None) is not None else config.adam_beta2
-    converted_groups = []
-    for base_group in param_groups:
-        params = [p for p in base_group["params"] if p.requires_grad]
-        if not params:
-            continue
-
-        adamw_params = [p for p in params if p.ndim != 2]
-        matrix_params = [p for p in params if p.ndim == 2]
-
-        if adamw_params:
-            adamw_group = {
-                "kind": "adamw",
-                "params": adamw_params,
-                "lr": base_group["lr"],
-                "betas": (config.adam_beta1, config.adam_beta2),
-                "eps": config.adam_eps,
-                "weight_decay": base_group["weight_decay"],
-                "name": f'{base_group.get("name", "group")}_adamw',
-            }
-            if "initial_lr" in base_group:
-                adamw_group["initial_lr"] = base_group["initial_lr"]
-            if "initial_weight_decay" in base_group:
-                adamw_group["initial_weight_decay"] = base_group["initial_weight_decay"]
-            converted_groups.append(adamw_group)
-
-        matrix_groups_by_shape: Dict[Tuple[int, ...], List[nn.Parameter]] = {}
-        for param in matrix_params:
-            matrix_groups_by_shape.setdefault(tuple(param.shape), []).append(param)
-
-        for shape in sorted(matrix_groups_by_shape.keys()):
-            muon_group = {
-                "kind": "muon",
-                "params": matrix_groups_by_shape[shape],
-                "lr": base_group["lr"],
-                "momentum": config.muon_momentum,
-                "ns_steps": config.muon_ns_steps,
-                "beta2": muon_beta2,
-                "weight_decay": base_group["weight_decay"],
-                "name": f'{base_group.get("name", "group")}_muon_{shape[0]}x{shape[1]}',
-            }
-            if "initial_lr" in base_group:
-                muon_group["initial_lr"] = base_group["initial_lr"]
-            if "initial_weight_decay" in base_group:
-                muon_group["initial_weight_decay"] = base_group["initial_weight_decay"]
-            converted_groups.append(muon_group)
-
-    return converted_groups
-
-
-def _build_muon_optimizer(param_groups: List[dict], config: TrainingConfig) -> "MuonAdamW":
-    """Create MuonAdamW from legacy param groups."""
-    converted_groups = _convert_to_muon_adamw_groups(param_groups, config)
-    optimizer = MuonAdamW(converted_groups)
-    for group in optimizer.param_groups:
-        group.setdefault("initial_lr", group["lr"])
-        group.setdefault("initial_weight_decay", group.get("weight_decay", 0.0))
-    return optimizer
-
-
-def _add_param_group_to_optimizer(
-    optimizer: torch.optim.Optimizer,
-    config: TrainingConfig,
-    params: List[nn.Parameter],
-    lr: float,
-    initial_lr: float,
-    weight_decay: float,
-    name: str,
-) -> int:
-    """Add param group(s) compatible with either AdamW or MuonAdamW."""
-    if not params:
-        return 0
-
-    if isinstance(optimizer, MuonAdamW):
-        template_group = {
-            "params": params,
-            "lr": lr,
-            "initial_lr": initial_lr,
-            "weight_decay": weight_decay,
-            "initial_weight_decay": weight_decay,
-            "name": name,
-        }
-        for group in _convert_to_muon_adamw_groups([template_group], config):
-            optimizer.add_param_group(group)
-        return len(params)
-
-    optimizer.add_param_group({
-        "params": params,
-        "lr": lr,
-        "initial_lr": initial_lr,
-        "weight_decay": weight_decay,
-        "initial_weight_decay": weight_decay,
-        "name": name,
-    })
-    return len(params)
 
 
 def _create_encoder_layerwise_param_groups(model: nn.Module, config: TrainingConfig, encoder_lr: float) -> List[dict]:
@@ -488,7 +253,7 @@ def _create_stage_b_layerwise_param_groups(model: nn.Module, config: TrainingCon
     return param_groups
 
 
-def create_optimizer_stage_a(model: nn.Module, config: TrainingConfig, lr: Optional[float] = None) -> MuonAdamW:
+def create_optimizer_stage_a(model: nn.Module, config: TrainingConfig, lr: Optional[float] = None) -> torch.optim.AdamW:
     """
     Create optimizer for Stage A (encoder-only training).
     
@@ -498,7 +263,7 @@ def create_optimizer_stage_a(model: nn.Module, config: TrainingConfig, lr: Optio
         lr: Override learning rate (if None, uses config.encoder_lr)
         
     Returns:
-        MuonAdamW optimizer
+        AdamW optimizer
     """
     if lr is None:
         lr = config.encoder_lr
@@ -519,10 +284,14 @@ def create_optimizer_stage_a(model: nn.Module, config: TrainingConfig, lr: Optio
     logger.info(f"Adam config: betas=({config.adam_beta1}, {config.adam_beta2}), eps={config.adam_eps}")
     logger.info(f"Created optimizer with {len(param_groups)} parameter groups")
     
-    return _build_muon_optimizer(param_groups, config)
+    return torch.optim.AdamW(
+        param_groups,
+        betas=(config.adam_beta1, config.adam_beta2),
+        eps=config.adam_eps
+    )
 
 
-def create_optimizer_stage_b(model: nn.Module, config: TrainingConfig, lr: Optional[float] = None) -> MuonAdamW:
+def create_optimizer_stage_b(model: nn.Module, config: TrainingConfig, lr: Optional[float] = None) -> torch.optim.AdamW:
     """
     Create optimizer for Stage B (encoder + top decoder layers).
     
@@ -532,7 +301,7 @@ def create_optimizer_stage_b(model: nn.Module, config: TrainingConfig, lr: Optio
         lr: Override decoder learning rate (if None, uses config.decoder_lr)
         
     Returns:
-        MuonAdamW optimizer
+        AdamW optimizer
     """
     if lr is None:
         lr = config.decoder_lr
@@ -575,14 +344,18 @@ def create_optimizer_stage_b(model: nn.Module, config: TrainingConfig, lr: Optio
     logger.info(f"  use_layer_wise_lr_decay: {config.use_layer_wise_lr_decay}")
     logger.info("="*80)
     
-    return _build_muon_optimizer(param_groups, config)
+    return torch.optim.AdamW(
+        param_groups,
+        betas=(config.adam_beta1, config.adam_beta2),
+        eps=config.adam_eps
+    )
 
 
 def create_optimizer_stage_c(
     model: nn.Module,
     config: TrainingConfig,
     lr: Optional[float] = None
-) -> MuonAdamW:
+) -> torch.optim.AdamW:
     """
     Create optimizer for Stage C (full model training with optional layer-wise LR decay).
     
@@ -592,7 +365,7 @@ def create_optimizer_stage_c(
         lr: Override decoder learning rate (if None, uses config.decoder_lr)
         
     Returns:
-        MuonAdamW optimizer
+        AdamW optimizer
     """
     if lr is None:
         lr = config.decoder_lr
@@ -611,7 +384,11 @@ def create_optimizer_stage_c(
     logger.info(f"Adam config: betas=({config.adam_beta1}, {config.adam_beta2}), eps={config.adam_eps}")
     logger.info(f"Created optimizer with {len(param_groups)} parameter groups")
     
-    return _build_muon_optimizer(param_groups, config)
+    return torch.optim.AdamW(
+        param_groups,
+        betas=(config.adam_beta1, config.adam_beta2),
+        eps=config.adam_eps
+    )
 
 
 def _create_layerwise_param_groups(model: nn.Module, config: TrainingConfig, decoder_lr: float) -> List[dict]:
@@ -730,7 +507,7 @@ def create_optimizer(
     config: TrainingConfig,
     stage: str = "A",
     lr: Optional[float] = None
-) -> torch.optim.Optimizer:
+) -> torch.optim.AdamW:
     """
     Create optimizer for specific training stage.
     
@@ -865,15 +642,13 @@ def _add_layerwise_params(
         for key in ['decay', 'no_decay']:
             if encoder_layer_params[layer_idx][key]:
                 wd = config.weight_decay if key == 'decay' else 0.0
-                added_count += _add_param_group_to_optimizer(
-                    optimizer,
-                    config,
-                    encoder_layer_params[layer_idx][key],
-                    layer_lr_adjusted,
-                    layer_lr_base,
-                    wd,
-                    f"encoder_layer_{layer_idx}_{key}",
-                )
+                optimizer.add_param_group({
+                    'params': encoder_layer_params[layer_idx][key],
+                    'lr': layer_lr_adjusted,
+                    'initial_lr': layer_lr_base,
+                    'weight_decay': wd
+                })
+                added_count += len(encoder_layer_params[layer_idx][key])
         
         logger.info(f"Added encoder layer {layer_idx} - base_lr={layer_lr_base:.2e}, current_lr={layer_lr_adjusted:.2e}")
     
@@ -882,15 +657,13 @@ def _add_layerwise_params(
     for key in ['decay', 'no_decay']:
         if other_encoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                other_encoder_params[key],
-                encoder_other_lr_adjusted,
-                encoder_lr_base,
-                wd,
-                f"encoder_other_{key}",
-            )
+            optimizer.add_param_group({
+                'params': other_encoder_params[key],
+                'lr': encoder_other_lr_adjusted,
+                'initial_lr': encoder_lr_base,
+                'weight_decay': wd
+            })
+            added_count += len(other_encoder_params[key])
     
     # Add decoder layer params with layer-wise LR
     base_decoder_lr = config.decoder_lr
@@ -902,15 +675,13 @@ def _add_layerwise_params(
         for key in ['decay', 'no_decay']:
             if decoder_layer_params[layer_idx][key]:
                 wd = config.weight_decay if key == 'decay' else 0.0
-                added_count += _add_param_group_to_optimizer(
-                    optimizer,
-                    config,
-                    decoder_layer_params[layer_idx][key],
-                    layer_lr_adjusted,
-                    layer_lr_base,
-                    wd,
-                    f"decoder_layer_{layer_idx}_{key}",
-                )
+                optimizer.add_param_group({
+                    'params': decoder_layer_params[layer_idx][key],
+                    'lr': layer_lr_adjusted,
+                    'initial_lr': layer_lr_base,
+                    'weight_decay': wd
+                })
+                added_count += len(decoder_layer_params[layer_idx][key])
         
         logger.info(f"Added decoder layer {layer_idx} - base_lr={layer_lr_base:.2e}, current_lr={layer_lr_adjusted:.2e}")
     
@@ -920,15 +691,13 @@ def _add_layerwise_params(
     for key in ['decay', 'no_decay']:
         if other_decoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                other_decoder_params[key],
-                other_lr_adjusted,
-                base_decoder_lr,
-                wd,
-                f"decoder_other_{key}",
-            )
+            optimizer.add_param_group({
+                'params': other_decoder_params[key],
+                'lr': other_lr_adjusted,
+                'initial_lr': base_decoder_lr,
+                'weight_decay': wd
+            })
+            added_count += len(other_decoder_params[key])
     
     return added_count
 
@@ -981,29 +750,25 @@ def _add_standard_params(
     for key in ['decay', 'no_decay']:
         if encoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                encoder_params[key],
-                encoder_lr_adjusted,
-                encoder_lr_base,
-                wd,
-                f"encoder_{key}",
-            )
+            optimizer.add_param_group({
+                'params': encoder_params[key],
+                'lr': encoder_lr_adjusted,
+                'initial_lr': encoder_lr_base,
+                'weight_decay': wd
+            })
+            added_count += len(encoder_params[key])
     
     # Add decoder params
     for key in ['decay', 'no_decay']:
         if decoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                decoder_params[key],
-                decoder_lr_adjusted,
-                decoder_lr_base,
-                wd,
-                f"decoder_{key}",
-            )
+            optimizer.add_param_group({
+                'params': decoder_params[key],
+                'lr': decoder_lr_adjusted,
+                'initial_lr': decoder_lr_base,
+                'weight_decay': wd
+            })
+            added_count += len(decoder_params[key])
     
     logger.info(f"Added {added_count} params - Encoder: base={encoder_lr_base:.2e}/current={encoder_lr_adjusted:.2e}, "
                 f"Decoder: base={decoder_lr_base:.2e}/current={decoder_lr_adjusted:.2e}")
@@ -1063,15 +828,13 @@ def _add_encoder_layerwise_params(
         for key in ['decay', 'no_decay']:
             if encoder_layer_params[layer_idx][key]:
                 wd = config.weight_decay if key == 'decay' else 0.0
-                added_count += _add_param_group_to_optimizer(
-                    optimizer,
-                    config,
-                    encoder_layer_params[layer_idx][key],
-                    layer_lr_adjusted,
-                    layer_lr_base,
-                    wd,
-                    f"encoder_layer_{layer_idx}_{key}",
-                )
+                optimizer.add_param_group({
+                    'params': encoder_layer_params[layer_idx][key],
+                    'lr': layer_lr_adjusted,
+                    'initial_lr': layer_lr_base,
+                    'weight_decay': wd
+                })
+                added_count += len(encoder_layer_params[layer_idx][key])
         
         logger.info(f"Added encoder layer {layer_idx} - base_lr={layer_lr_base:.2e}, current_lr={layer_lr_adjusted:.2e}")
     
@@ -1080,15 +843,13 @@ def _add_encoder_layerwise_params(
     for key in ['decay', 'no_decay']:
         if other_encoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                other_encoder_params[key],
-                other_lr_adjusted,
-                encoder_lr_base,
-                wd,
-                f"encoder_other_{key}",
-            )
+            optimizer.add_param_group({
+                'params': other_encoder_params[key],
+                'lr': other_lr_adjusted,
+                'initial_lr': encoder_lr_base,
+                'weight_decay': wd
+            })
+            added_count += len(other_encoder_params[key])
     
     return added_count
 
@@ -1148,30 +909,26 @@ def _add_stage_b_layerwise_params(
         for key in ['decay', 'no_decay']:
             if encoder_layer_params[layer_idx][key]:
                 wd = config.weight_decay if key == 'decay' else 0.0
-                added_count += _add_param_group_to_optimizer(
-                    optimizer,
-                    config,
-                    encoder_layer_params[layer_idx][key],
-                    layer_lr_adjusted,
-                    layer_lr_base,
-                    wd,
-                    f"encoder_layer_{layer_idx}_{key}",
-                )
+                optimizer.add_param_group({
+                    'params': encoder_layer_params[layer_idx][key],
+                    'lr': layer_lr_adjusted,
+                    'initial_lr': layer_lr_base,
+                    'weight_decay': wd
+                })
+                added_count += len(encoder_layer_params[layer_idx][key])
     
     # Add other encoder params
     encoder_other_lr_adjusted = encoder_lr_base * current_multiplier
     for key in ['decay', 'no_decay']:
         if other_encoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                other_encoder_params[key],
-                encoder_other_lr_adjusted,
-                encoder_lr_base,
-                wd,
-                f"encoder_other_{key}",
-            )
+            optimizer.add_param_group({
+                'params': other_encoder_params[key],
+                'lr': encoder_other_lr_adjusted,
+                'initial_lr': encoder_lr_base,
+                'weight_decay': wd
+            })
+            added_count += len(other_encoder_params[key])
     
     # Add decoder layer params
     decoder_lr_base = config.decoder_lr
@@ -1182,15 +939,13 @@ def _add_stage_b_layerwise_params(
         for key in ['decay', 'no_decay']:
             if decoder_layer_params[layer_idx][key]:
                 wd = config.weight_decay if key == 'decay' else 0.0
-                added_count += _add_param_group_to_optimizer(
-                    optimizer,
-                    config,
-                    decoder_layer_params[layer_idx][key],
-                    layer_lr_adjusted,
-                    layer_lr_base,
-                    wd,
-                    f"decoder_layer_{layer_idx}_{key}",
-                )
+                optimizer.add_param_group({
+                    'params': decoder_layer_params[layer_idx][key],
+                    'lr': layer_lr_adjusted,
+                    'initial_lr': layer_lr_base,
+                    'weight_decay': wd
+                })
+                added_count += len(decoder_layer_params[layer_idx][key])
         
         logger.info(f"Added decoder layer {layer_idx} - base_lr={layer_lr_base:.2e}, current_lr={layer_lr_adjusted:.2e}")
     
@@ -1199,15 +954,12 @@ def _add_stage_b_layerwise_params(
     for key in ['decay', 'no_decay']:
         if other_decoder_params[key]:
             wd = config.weight_decay if key == 'decay' else 0.0
-            added_count += _add_param_group_to_optimizer(
-                optimizer,
-                config,
-                other_decoder_params[key],
-                decoder_other_lr_adjusted,
-                decoder_lr_base,
-                wd,
-                f"decoder_other_{key}",
-            )
+            optimizer.add_param_group({
+                'params': other_decoder_params[key],
+                'lr': decoder_other_lr_adjusted,
+                'initial_lr': decoder_lr_base,
+                'weight_decay': wd
+            })
+            added_count += len(other_decoder_params[key])
     
     return added_count
-

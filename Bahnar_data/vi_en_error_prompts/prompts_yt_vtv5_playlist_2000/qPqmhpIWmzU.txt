@@ -1,0 +1,43 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Kính chào quý vị và các bạn. Mời quý vị và các bạn theo dõi Chương trình tiếng Bahnar của Đài Truyền hình Việt Nam. Thưa quý vị và các bạn! Từ thuở hồng hoang của loài người đến nay, đá đã gắn liền với cuộc sống của cư dân, đã trở thành công cụ lao động, sinh hoạt. Đá trở thành trang sức, đá trở thành những pho sử lưu giữ những tri thức, gửi gắm tâm tư và ước vọng. Đã kết tinh văn hóa, tri thức của cuộc sống qua ngàn đời.
+1: Hùng vĩ, có lẽ là từ được dùng nhiều nhất để nói về cảnh vật núi non của vùng núi phía Bắc nước ta. Thế nhưng, điều làm nên sức sống của sự hùng vĩ ấy là rất nhiều di sản có giá trị vượt thời gian. Hà Giang, Cao Bằng, Lào Cai, Yên Bái và Sơn La là những vùng văn hóa đặc sắc với nhiều di sản có giá trị, trong đó tiêu biểu là những bãi đá cổ, những tri thức kết tinh từ đá và trên đá.
+2: Những lớp cư dân định cư rồi lại di cư, di cư rồi lại định cư, hàng ngàn năm nay vẫn sinh sống và phát triển dựa trên tri thức mà tổ tiên đã để lại.
+3: Với địa hình kỳ thú, những dãy núi đá này được ví như những trang sách đá thiên tạo. Thế nhưng đây mới thực sự là những trang sách, những trang sử đá mà chúng tôi muốn nói đến. Hàng trăm bãi đá cổ nằm rải rác ở Sa Pa, Lào Cai, Đồng Văn, Hà Giang; Mù Cang Chải, Yên Bái, Sơn La, như tấm bản đồ đưa ta về một nền văn minh cổ xưa mà đến nay vẫn chưa có tên gọi chính xác.
+4: Nếu như những dấu tích đại dương còn sót lại trên các vùng cao nguyên đã giúp ta hình dung về một quá trình kiến tạo lâu dài của địa chất, thì những hình khắc trên đá này lại cho ta biết về đời sống và tri thức của cư dân cổ trên vùng non cao Tổ quốc này.
+5: Điều khiến chúng tôi kinh ngạc nhất chính là những hình khắc mà qua các bản dập, chúng hiện lên như những tấm bản đồ cổ, trên đó rõ ràng là một sự bố trí, sắp đặt có tính khoa học về nhà cửa, ruộng nương, những con sông, suối... Điều này thật kỳ diệu với một nền văn minh cổ xưa.
+6: Những bãi đá cổ này đã được các nhà khoa học trong và ngoài nước nghiên cứu từ đầu thế kỷ 20 cho đến nay. Tuy nhiên, thật khó để xác định đâu là bãi đá cổ có niên đại sớm nhất, cũng như giải mã ý nghĩa biểu tượng các sơ đồ chữ viết trên đó, thì chưa có kết quả thống nhất mà mới chỉ dừng lại ở giả thiết.
+7: Cho đến hiện nay, các nhà giải mã văn tự Pháp rất nổi tiếng vẫn chưa thể giải mã, nó là hệ thống văn tự hay một hệ thống hình vẽ miêu tả cuộc sống của cộng đồng cư dân sinh sống ở đó. Cho đến hiện nay, chúng ta chỉ nhận diện được một số, chứ không phải một hệ thống các ký hiệu.
+8: để biểu âm hay biểu ý cho một hệ thống ngôn ngữ nào cả.
+9: Những đồ họa đó mang tính chất sơ đồ thôi. Nó thể hiện ở những đường khắc cong cong, song song với nhau như những bờ ruộng bậc thang, hoặc có những con đường khác ngoằn ngoèo, len lỏi qua những bậc ruộng thang đó, người ta cho rằng đấy là những sơ đồ về sông suối, những mỏ nước.
+10: Cho dù những hình vẽ được mô tả thô sơ, nhưng vẫn thể hiện được phần nào những quan điểm về tín ngưỡng sinh sản và hoạt động hàng ngày của người Việt cổ xưa.
+11: Những tảng đá như một cuốn cẩm nang khổng lồ để truyền lại những kiến thức quan trọng cho những thế hệ sau. Một số nhà khoa học cho rằng, để tạo được những hình khắc trên đá như này, có lẽ phải sử dụng đến dụng cụ bằng kim loại. Tuy nhiên, có quá nhiều lớp khắc tạc chồng chéo lên nhau cho thấy sự nối tiếp của các lớp cư dân. Người sau đến lại in dấu thêm tri thức của mình lên đá. Chính sự phức tạp này khiến cho việc xác định chủ nhân của các trang sử đá này vẫn chưa được tìm ra.
+12: Nơi đây, trước đây có rất nhiều lớp dân cư trú đến đây và họ lại đi. Khi đến đây, dân tộc của họ có một thiết chế về xã hội đỉnh cao, họ có thể từng có một thiết chế xã hội là tộc trưởng, tù trưởng, và họ đã có kỹ thuật trồng lúa nước ở trên nương hoặc vùng đồng trũng thấp.
+13: Dù thế nào thì rõ ràng, việc xác định dân tộc nào là chủ thể, cũng là một điều khó cần phải nghiên cứu thêm.
+14: Những mô-típ chắc chắn đó là một dân tộc mà ở đây, vai trò người phụ nữ được đề cao.
+15: Công cuộc giải mã những bí ẩn ấy vẫn được tiếp diễn, các nhà khoa học vẫn không ngừng kết nối với các khảo cứu, khảo cổ học khác.
+16: Bảo tàng tỉnh Hà Giang cũng như nhiều bảo tàng khác ở khu vực miền núi phía Bắc, hiện còn lưu giữ nhiều hiện vật của các lớp lang văn hóa từ thời tiền sơ sử. Trước đây, vùng đất Cao nguyên đá Đồng Văn được cho là nơi ít có sự cư trú của cư dân cổ. Tuy nhiên thực tế thì lại khác. Vùng đất khắc nghiệt nhất cũng đã tìm thấy nhiều dấu tích sinh sống của con người nguyên thủy, suốt từ thời kỳ đồ đá cho đến kim khí và tận sau này.
+17: Và cho đến nay, trên cao nguyên đá Đồng Văn đã phát hiện được 4 di tích thuộc thời đại đá cũ cách đây từ 10.000 năm cho đến hơn 20.000 năm. Ngoài ra, trên mảnh đất ở cao nguyên đá Đồng Văn này phát hiện được rất nhiều, nhưng lẻ tẻ ở những địa điểm khác nhau, không tập trung những công cụ bằng đồng. Điều này chứng tỏ sự phát triển của cư dân ở trên mảnh đất Cao nguyên Đồng Văn gần như liên tục.
+18: Điều này đã cho thấy từ hàng ngàn năm trước, vùng núi phía Bắc nước ta đã có nhiều lớp cư dân cổ sinh sống và đã để lại kết tinh văn hóa trên đá như thế này.
+19: Mạch nguồn ấy vẫn chảy cho đến tận bây giờ.
+20: Nếu như cư dân cổ xưa đã khắc tạc tri thức của mình lên những bãi đá, thì những thế hệ sau này lại để lại những công trình di sản ngay cả trong cuộc sống đời thường. Phương thức canh tác hốc đá, một trong những phương thức canh tác đá độc đáo của người dân trên vùng cao nguyên đá.
+21: Gần như là thế giới ít có nơi nào mà có nhiều đá đến mức phải đổ đất đi để trồng hạt ngô lên trên, chỉ có ở vùng Đồng Văn, Mèo Vạc, có những xã đất không đủ để gieo cấy, nên người ta không còn chỗ nào khai thác được. Người ta phải lấy đất ở dưới chân núi để đổ vào rồi mới tra hạt ngô lên trên thì nó mới lên được. Có thể nói, bà con ở vùng Đồng Văn, Mèo Vạc xếp đá không kém các bạn học ở trường Đại học Xây dựng ra, vì xếp như thế thì họ đã có kinh nghiệm rồi, phải xếp đá để nó không đổ.
+22: Xếp ở nhà, xếp tường đá hay xếp bờ rào. Từ khi trẻ đã đi phục vụ cho bố mẹ đến khi lớn, người nào cũng xếp.
+23: Từ khi còn nhỏ, chúng tôi đã phải lao động để giúp đỡ cha mẹ và sau này trở thành những người lính trong quân đội.
+24: Không chỉ xếp đá làm nương, người dân còn xếp đá thành những bức tường kiên cố, mà không cần một chất kết dính nào. Nếu như đồng bào Mông ở Hà Giang hầu hết sử dụng đá làm các bức tường, thì người Tày ở Cao Bằng lại biến đá thành những mái nhà sàn che mưa, che nắng cho bao thế hệ. Những ngôi nhà sàn đá đã vượt qua giá trị sử dụng của nó, để trở thành những di sản vô giá, trở thành niềm tự hào của đồng bào.
+25: Cái tự hào của quê hương mình đã có được những ngôi nhà xây bằng đá, xây bằng đá thì chắc chắn hơn, thời trước người ta xây bằng gỗ mà trát vách bằng đất, trộn với rơm. Cũng như ở miền xuôi, thời trước khi mưa, nó tan nên phải tiếp tục làm lại vách và lẫm. Cho nên bà con thấy xung quanh mình có nhiều đá, và vôi thì có thể tự làm được, vậy nên xây bằng đá.
+26: Làng đá Khuổi Ky cách trung tâm thành phố Cao Bằng hơn 80km, thuộc xã Đàm Thủy, huyện Trùng Khánh, tỉnh Cao Bằng. Ngôi làng cổ của người Tày còn giữ được những nét độc đáo về kiến trúc. Những ngôi nhà sàn cổ có tuổi đời hàng trăm năm, được xây dựng hoàn toàn bằng đá, lợp ngói âm dương truyền thống. Những ngôi nhà sàn đá này có từ khoảng 1594 - 1677, khi nhà Mạc lên vùng đất Cao Bằng, xây dựng thành quách để phục thù, những ngôi nhà sàn bằng đá được xây lên như những pháo đài.
+27: Lâu lắm, phải đến 3 năm mới xây được ngôi nhà, phải đập đá, gánh cát, vôi rói ngâm.
+28: Đá trong tâm tưởng của họ thiêng liêng như một vị thần giúp che chở những khắc nghiệt của thiên nhiên. Vì thế mà có tín ngưỡng thờ đá. Lật giở những trang sử của các lớp cư dân từ hiện tại ngược về quá khứ và từ quá khứ đến hiện tại, ta như đang giở những trang sách trên đá, thấy mạch nguồn sức sống trên đá, những tri thức đá như một minh chứng hùng hồn cho sự chinh phục, khai phá, và sống hài hòa với thiên nhiên của con người qua ngàn đời.
+---
+Output (only the JSON array, nothing else):

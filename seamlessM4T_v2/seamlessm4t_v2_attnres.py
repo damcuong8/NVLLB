@@ -179,12 +179,21 @@ class RMSNorm(nn.Module):
 
 
 def block_attn_res(
-    blocks: list[Tensor], partial_block: Tensor, proj: nn.Linear, norm: RMSNorm
+    blocks: list[Tensor],
+    partial_block: Tensor,
+    proj: nn.Linear,
+    norm: RMSNorm,
+    mix_gate_logit: torch.Tensor | None = None,
 ) -> Tensor:
     V = torch.stack(blocks + [partial_block])  # [N+1, B, T, D]
     K = norm(V)
     logits = torch.einsum('d, n b t d -> n b t', proj.weight.squeeze(), K)
-    h = torch.einsum('n b t, n b t d -> b t d', logits.softmax(0), V)
+    mix = torch.einsum('n b t, n b t d -> b t d', logits.softmax(0), V)
+    if mix_gate_logit is None:
+        h = mix
+    else:
+        gate = torch.sigmoid(mix_gate_logit).to(dtype=partial_block.dtype)
+        h = partial_block + gate * (mix - partial_block)
     return h
 
 
@@ -500,14 +509,19 @@ class SeamlessM4Tv2ConformerEncoderLayer(GradientCheckpointingLayer):
         self.layer_idx = layer_idx
         self.attn_res_block_size = getattr(config, 'conformer_attn_res_block_size', 0)
         if self.attn_res_block_size > 0:
+            _mix_gate_init = float(getattr(config, "attn_res_mix_gate_logit_init", -8.0))
             self.ffn1_res_proj = nn.Linear(embed_dim, 1, bias=False)
             self.ffn1_res_norm = RMSNorm(embed_dim)
+            self.ffn1_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
             self.attn_res_proj = nn.Linear(embed_dim, 1, bias=False)
             self.attn_res_norm = RMSNorm(embed_dim)
+            self.attn_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
             self.conv_res_proj = nn.Linear(embed_dim, 1, bias=False)
             self.conv_res_norm = RMSNorm(embed_dim)
+            self.conv_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
             self.ffn2_res_proj = nn.Linear(embed_dim, 1, bias=False)
             self.ffn2_res_norm = RMSNorm(embed_dim)
+            self.ffn2_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
 
     def forward(
         self,
@@ -530,12 +544,24 @@ class SeamlessM4Tv2ConformerEncoderLayer(GradientCheckpointingLayer):
                 partial_block = None
 
             # 1. Feed-Forward 1 layer
-            h = block_attn_res(blocks, partial_block, self.ffn1_res_proj, self.ffn1_res_norm) if partial_block is not None else hidden_states
+            h = (
+                block_attn_res(
+                    blocks,
+                    partial_block,
+                    self.ffn1_res_proj,
+                    self.ffn1_res_norm,
+                    self.ffn1_res_mix_gate_logit,
+                )
+                if partial_block is not None
+                else hidden_states
+            )
             ffn1_out = self.ffn1(self.ffn1_layer_norm(h))
             partial_block = partial_block + ffn1_out * 0.5 if partial_block is not None else ffn1_out * 0.5
 
             # 2. Self-Attention layer
-            h = block_attn_res(blocks, partial_block, self.attn_res_proj, self.attn_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.attn_res_proj, self.attn_res_norm, self.attn_res_mix_gate_logit
+            )
             attn_input = self.self_attn_layer_norm(h)
             attn_out, attn_weights = self.self_attn(
                 hidden_states=attn_input,
@@ -546,12 +572,16 @@ class SeamlessM4Tv2ConformerEncoderLayer(GradientCheckpointingLayer):
             partial_block = partial_block + attn_out
 
             # 3. Convolutional Layer
-            h = block_attn_res(blocks, partial_block, self.conv_res_proj, self.conv_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.conv_res_proj, self.conv_res_norm, self.conv_res_mix_gate_logit
+            )
             conv_out = self.conv_module(h, attention_mask=conv_attention_mask)
             partial_block = partial_block + conv_out
 
             # 4. Feed-Forward 2 Layer
-            h = block_attn_res(blocks, partial_block, self.ffn2_res_proj, self.ffn2_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.ffn2_res_proj, self.ffn2_res_norm, self.ffn2_res_mix_gate_logit
+            )
             ffn2_out = self.ffn2(self.ffn2_layer_norm(h))
             partial_block = partial_block + ffn2_out * 0.5
             partial_block = self.final_layer_norm(partial_block)
@@ -1114,10 +1144,13 @@ class SeamlessM4Tv2EncoderLayer(GradientCheckpointingLayer):
         self.layer_idx = layer_idx
         self.attn_res_block_size = getattr(config, 'encoder_attn_res_block_size', 0)
         if self.attn_res_block_size > 0:
+            _mix_gate_init = float(getattr(config, "attn_res_mix_gate_logit_init", -8.0))
             self.attn_res_proj = nn.Linear(self.embed_dim, 1, bias=False)
             self.attn_res_norm = RMSNorm(self.embed_dim)
+            self.attn_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
             self.mlp_res_proj = nn.Linear(self.embed_dim, 1, bias=False)
             self.mlp_res_norm = RMSNorm(self.embed_dim)
+            self.mlp_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
 
     def forward(
         self,
@@ -1145,7 +1178,9 @@ class SeamlessM4Tv2EncoderLayer(GradientCheckpointingLayer):
             if partial_block is None:
                 partial_block = hidden_states
 
-            h = block_attn_res(blocks, partial_block, self.attn_res_proj, self.attn_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.attn_res_proj, self.attn_res_norm, self.attn_res_mix_gate_logit
+            )
 
             # block_size counts sub-ops; encoder layer has 2 (attn + MLP)
             if self.layer_idx > 0 and self.layer_idx % (self.attn_res_block_size // 2) == 0:
@@ -1161,7 +1196,9 @@ class SeamlessM4Tv2EncoderLayer(GradientCheckpointingLayer):
             attn_out = self.attn_dropout(attn_out)
             partial_block = partial_block + attn_out if partial_block is not None else attn_out
 
-            h = block_attn_res(blocks, partial_block, self.mlp_res_proj, self.mlp_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.mlp_res_proj, self.mlp_res_norm, self.mlp_res_mix_gate_logit
+            )
 
             mlp_out = self.ffn(self.ffn_layer_norm(h))
             mlp_out = self.ffn_dropout(mlp_out)
@@ -1235,10 +1272,13 @@ class SeamlessM4Tv2DecoderLayer(GradientCheckpointingLayer):
         self.layer_idx = layer_idx if layer_idx is not None else 0
         self.attn_res_block_size = getattr(config, 'decoder_attn_res_block_size', 0)
         if self.attn_res_block_size > 0:
+            _mix_gate_init = float(getattr(config, "attn_res_mix_gate_logit_init", -8.0))
             self.attn_res_proj = nn.Linear(self.embed_dim, 1, bias=False)
             self.attn_res_norm = RMSNorm(self.embed_dim)
+            self.attn_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
             self.mlp_res_proj = nn.Linear(self.embed_dim, 1, bias=False)
             self.mlp_res_norm = RMSNorm(self.embed_dim)
+            self.mlp_res_mix_gate_logit = nn.Parameter(torch.tensor(_mix_gate_init))
 
     def forward(
         self,
@@ -1281,7 +1321,9 @@ class SeamlessM4Tv2DecoderLayer(GradientCheckpointingLayer):
             if partial_block is None:
                 partial_block = hidden_states
 
-            h = block_attn_res(blocks, partial_block, self.attn_res_proj, self.attn_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.attn_res_proj, self.attn_res_norm, self.attn_res_mix_gate_logit
+            )
 
             # block_size counts sub-ops; decoder layer has 3 (self-attn + cross-attn + MLP)
             layers_per_block = max(1, self.attn_res_block_size // 3)
@@ -1303,7 +1345,9 @@ class SeamlessM4Tv2DecoderLayer(GradientCheckpointingLayer):
             # Cross-Attention Block (with attention residual)
             cross_attn_weights = None
             if encoder_hidden_states is not None:
-                h_cross = block_attn_res(blocks, partial_block, self.attn_res_proj, self.attn_res_norm)
+                h_cross = block_attn_res(
+                    blocks, partial_block, self.attn_res_proj, self.attn_res_norm, self.attn_res_mix_gate_logit
+                )
                 cross_input = self.cross_attention_layer_norm(h_cross)
 
                 cross_out, cross_attn_weights = self.cross_attention(
@@ -1316,7 +1360,9 @@ class SeamlessM4Tv2DecoderLayer(GradientCheckpointingLayer):
                 cross_out = self.attn_dropout(cross_out)
                 partial_block = partial_block + cross_out
 
-            h = block_attn_res(blocks, partial_block, self.mlp_res_proj, self.mlp_res_norm)
+            h = block_attn_res(
+                blocks, partial_block, self.mlp_res_proj, self.mlp_res_norm, self.mlp_res_mix_gate_logit
+            )
 
             # FFN
             mlp_out = self.ffn(self.ffn_layer_norm(h))

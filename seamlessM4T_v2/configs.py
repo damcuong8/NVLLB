@@ -25,23 +25,26 @@ class TrainingConfig:
     # Model configuration
     model_name_or_path: str = "/home/uet/cuongdam/S2T/hf_models/seamless-m4t-v2-large/models--facebook--seamless-m4t-v2-large/snapshots/5f8cc790b19fc3f67a61c105133b20b34e3dcb76"  # Local path to model
     hf_repo_id: str = "facebook/seamless-m4t-v2-large"  # HuggingFace repo ID for download
-    model_module_name: str = "speech2text_model_v2_attnres"  # Python module containing SeamlessM4T model classes
+    model_module_name: str = "seamlessm4t_v2"  # Python module containing SeamlessM4T model classes
     is_pretrained: bool = True  # True if loading pretrained weights, False if from scratch
     hf_cache_dir: Optional[str] = None  # Cache directory for HuggingFace models (auto-detect Kaggle if None)
     force_download: bool = False  # Force re-download even if local model exists
+
+    # Attention-residual: initial logit for sigmoid gate mixing cached blocks vs partial stream
+    attn_res_mix_gate_logit_init: float = -8.0
     
     # Training hyperparameters
     num_epochs: int = 6.0
     per_device_train_batch_size: int = 8
-    gradient_accumulation_steps: int = 8
-    max_grad_norm: float = 1.0
+    gradient_accumulation_steps: int = 12
+    max_grad_norm: float = 2.0
     weight_decay: float = 0.01  # Initial weight decay
     use_weight_decay_schedule: bool = True  # Linearly decay weight decay over total steps
     weight_decay_end: float = 0.0  # Final weight decay at the last training step
     
     # Adam optimizer configuration
     adam_beta1: float = 0.9  # Beta1 for Adam optimizer
-    adam_beta2: float = 0.996  # Beta2 for Adam optimizer
+    adam_beta2: float = 0.95  # Beta2 for Adam optimizer
     adam_eps: float = 1e-8  # Epsilon for Adam optimizer
     
     # Muon optimizer configuration
@@ -54,6 +57,7 @@ class TrainingConfig:
     max_text_length: int = None  # tokens
     excel_paths: list[str] = field(default_factory=lambda: [
         "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/train_split.csv",
+        "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/train_split.csv"
     ])
     audio_col: str = "Audio_path"
     vie_col: str = "Tiếng Việt"
@@ -67,7 +71,7 @@ class TrainingConfig:
     
     # Stage A: Encoder-only (decoder frozen) - CRITICAL for low-resource speech
     stage_a_steps: Optional[int] = None  # Auto: max(5000, 0.05 * total_steps); recommend 0.4-0.6 for low-resource
-    encoder_lr: float = 8e-5  # HIGH LR: Encoder needs to learn new language from scratch
+    encoder_lr: float = 3e-4  # HIGH LR: Encoder needs to learn new language from scratch
     
     # Stage A auto-calculation constants
     min_stage_a_steps: int = None
@@ -85,12 +89,23 @@ class TrainingConfig:
     use_layer_wise_lr_decay: bool = False  # ENABLE: Protect deeper layers with even lower LR
     layer_wise_lr_decay_rate: float = 0.9  # Each lower layer *= this rate (layer 0 gets lowest LR)
     
-    # Knowledge Distillation with T2T teacher S2T student
-    use_kd: bool = True
-    use_token_kd: bool = True
+    # Knowledge Distillation (T2T teacher -> S2T student)
+    use_kd: bool = True  # Load/run teacher; must be True if any KD branch is used
+    use_token_kd: bool = True  # If False: skip token DKD/DTKD and teacher forward unless encoder KD needs it
     use_encoder_kd: bool = False
 
-    tau_teacher_kd: float = 1.0
+    tau_dkd: float = 1.2  # Temperature for DKD softmax / Hinton tau^2 scaling
+    tau_dtkd: float = 3.0  # Base T in DTKD (scales per-sample dynamic T_stu, T_tea)
+
+    # DKD (Decoupled KD): alpha*TCKD + beta*NCKD, scaled by tau^2 in loss code
+    dkd_alpha: float = 1.0  # Weight for target-class term (TCKD)
+    dkd_beta: float = 1.0  # Weight for non-target term (NCKD) when dkd_beta_adaptive is False
+    dkd_beta_adaptive: bool = True  # If True, beta is interpolated from teacher margin (top1-top2)
+    dkd_beta_min: float = 1.0
+    dkd_beta_max: float = 8.0
+
+    # Optional dynamic-temperature KL on top of DKD (see compute_DTKD_loss in utils)
+    dtkd_weight: float = 1.0  # 0.0 disables; multiply DTKD scalar before adding to DKD loss
 
     encoder_kd_alpha: float = 2.0
     kd_alpha_stage_a: float = 1.0 # KD weight in stage A
@@ -133,7 +148,7 @@ class TrainingConfig:
     # Checkpointing
     output_dir: str = "./output"  # Directory for logs and outputs
     checkpoint_dir: Optional[str] = None  # Directory for local checkpoints (if None, uses output_dir/checkpoints)
-    save_steps: int = 500
+    save_steps: int = 300
     save_total_limit: int = 2
     resume_from_checkpoint: Optional[str] = None
     save_full_model: bool = True  # If True, save entire model including frozen text_encoder (~12GB). If False, only trainable parts (~10GB)
@@ -153,7 +168,7 @@ class TrainingConfig:
     hf_hub_private: bool = False  # Make repo private
     
     # Evaluation settings
-    eval_steps: int = 1000  # Evaluate every N steps
+    eval_steps: int = 600  # Evaluate every N steps
     eval_at_start: bool = False  # Evaluate before training starts
     eval_after_stage: bool = False  # Evaluate after each curriculum stage
     eval_dataset_paths: list[str] = field(default_factory=lambda: [

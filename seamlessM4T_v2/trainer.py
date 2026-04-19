@@ -275,7 +275,7 @@ class CurriculumTrainer:
         token_kd_alpha = 0.0
         encoder_kd_alpha = 0.0
         
-        if self.config.use_kd:
+        if self.config.use_kd and self.config.use_token_kd:
             token_kd_alpha = get_kd_alpha(
                 self.config,
                 stage,
@@ -285,7 +285,7 @@ class CurriculumTrainer:
                 stage_steps=self.stage_steps,
             )
         
-        if self.config.use_encoder_kd:
+        if self.config.use_kd and self.config.use_encoder_kd:
             encoder_kd_alpha = self.config.encoder_kd_alpha
         
         return token_kd_alpha, encoder_kd_alpha
@@ -293,6 +293,8 @@ class CurriculumTrainer:
     def _forward_teacher_model(self, batch):
         """Forward pass through teacher model"""
         if not self.config.use_kd or self.teacher_model is None:
+            return None
+        if not self.config.use_token_kd and not self.config.use_encoder_kd:
             return None
         
         teacher_input_ids = batch["text_input_pivot_ids"]
@@ -331,8 +333,12 @@ class CurriculumTrainer:
             )
         return outputs
     
-    def _compute_token_kd_loss(self, teacher_outputs, student_logits, labels, device, tau=1.0):
-        """Compute token-level knowledge distillation loss"""
+    def _compute_token_kd_loss(
+        self, teacher_outputs, student_logits, labels, device, tau_dkd=1.0, tau_dtkd=1.0
+    ):
+        """Token-level DKD (+ optional DTKD); hyperparameters from ``TrainingConfig``."""
+        if not self.config.use_token_kd:
+            return torch.tensor(0.0, device=device), 1
         if teacher_outputs is None:
             return torch.tensor(0.0, device=device), 1
         
@@ -342,7 +348,17 @@ class CurriculumTrainer:
         labels_for_kd[:, 0] = -100
         
         token_kd_loss, n_valid_tokens = compute_token_kd_loss(
-            text_pivot_logits, student_logits, labels_for_kd, tau=tau
+            text_pivot_logits,
+            student_logits,
+            labels_for_kd,
+            tau_dkd=tau_dkd,
+            tau_dtkd=tau_dtkd,
+            alpha=self.config.dkd_alpha,
+            beta=self.config.dkd_beta,
+            beta_adaptive=self.config.dkd_beta_adaptive,
+            beta_min=self.config.dkd_beta_min,
+            beta_max=self.config.dkd_beta_max,
+            dtkd_weight=self.config.dtkd_weight,
         )
         return token_kd_loss, n_valid_tokens
     
@@ -440,7 +456,12 @@ class CurriculumTrainer:
             # Compute KD losses
             device = ce_loss.device
             token_kd_loss, _ = self._compute_token_kd_loss(
-                teacher_outputs, audio_logits, labels, device, tau=self.config.tau_teacher_kd
+                teacher_outputs,
+                audio_logits,
+                labels,
+                device,
+                tau_dkd=self.config.tau_dkd,
+                tau_dtkd=self.config.tau_dtkd,
             )
             encoder_kd_loss = self._compute_encoder_kd_loss(
                 teacher_outputs, student_outputs, step_in_stage, device

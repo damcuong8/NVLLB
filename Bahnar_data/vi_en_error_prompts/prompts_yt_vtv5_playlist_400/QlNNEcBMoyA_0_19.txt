@@ -1,0 +1,33 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON object only. Keys are the ids as strings (e.g. "0", "1"). Values are the English translations.
+Example output:
+{
+    "0": "Hello.",
+    "1": "Good morning."
+}
+Do not output anything except the JSON object (no markdown, no explanation).
+
+---
+0: Kính chào quý vị và các bạn. Mời quý vị và các bạn theo dõi Chương trình tiếng Bahnar của Đài Truyền hình Việt Nam.
+1: Theo kế hoạch trong năm 2023, Quỹ vì người nghèo tỉnh Bình Phước tiếp tục hỗ trợ xây dựng 746 căn nhà đại đoàn kết để người nghèo từng bước vượt qua khó khăn, thoát nghèo bền vững. Tỉnh Bình Phước đã huy động mọi nguồn lực xã hội chung tay hỗ trợ hàng trăm hộ nghèo xây dựng nhà ở kiên cố giúp họ an cư lạc nghiệp, từng bước vươn lên ổn định đời sống.
+2: Những căn nhà mơ ước đang tiếp thêm động lực lớn giúp hộ nghèo an cư để vươn lên ổn định cuộc sống.
+3: Nhiều năm qua, Ủy ban Mặt trận Tổ quốc Việt Nam tỉnh Bình Phước thực hiện tốt công tác vận động các tổ chức, cá nhân, doanh nghiệp đóng góp xây dựng nhà đại đoàn kết cho hộ nghèo, hộ dân tộc thiểu số. Từ năm 2019 đến 2023, tỉnh đã hỗ trợ xây mới 3.234 căn nhà đoàn kết cho hộ nghèo, hộ cận nghèo.
+4: Trong đó, có 2.178 căn nhà đại đoàn kết cho hộ nghèo dân tộc thiểu số. Qua đó, giúp các hộ nghèo, hộ cận nghèo, hộ dân tộc thiểu số trong tỉnh có chỗ ở ổn định, yên tâm lao động sản xuất, vươn lên thoát nghèo.
+5: Chúng tôi phối hợp với UBND tỉnh, các Sở, Ban, ngành tổ chức cuộc vận động mạnh thường quân trong và ngoài tỉnh đóng góp vào Quỹ vì người nghèo, xây dựng nhà cho đồng bào dân tộc thiểu số trên địa bàn tỉnh. Từ đó, góp phần giảm nghèo bền vững, xóa nhà dột nát trong đồng bào dân tộc thiểu số.
+6: Lộc Ninh là huyện miền núi, biên giới, có 24.840 người dân tộc thiểu số, chiếm 21,73% dân số toàn huyện, trong đó dân tộc S'tieng và Khmer chiếm khoảng 80%.
+7: Mặt trận Tổ quốc Việt Nam huyện Lộc Ninh đã huy động mọi nguồn lực thực hiện tốt công tác an sinh xã hội, chăm lo đời sống nhân dân, góp phần thúc đẩy phát triển kinh tế xã hội địa phương. Thực hiện Cuộc vận động Toàn dân đoàn kết xây dựng NTM, đô thị văn minh, xây dựng nhà ở cho hộ nghèo. Từ năm 2019 đến nay, Mặt trận Tổ quốc Việt Nam huyện đã vận động Quỹ vì người nghèo được trên 15 tỷ đồng và xây dựng được 527 căn nhà đại đoàn kết cho hộ nghèo.
+8: Từ sự hỗ trợ của Mặt trận các cấp, các khu dân cư trong xã khang trang hơn, xây dựng đường nhựa, đường bê tông, đèn đường sáng, các con cháu đi lại dễ dàng và thuận tiện.
+9: Đây là căn nhà đại đoàn kết vừa được Ủy ban Mặt trận Tổ quốc huyện Lộc Ninh tặng cho gia đình chị Lâm Thị Tuyết ở xã Lộc Khánh. Gia đình chị Lâm Thị Tuyết không có đất sản xuất, sống bằng nghề đi làm thuê. Chị không biết trông chờ vào đâu để có được căn nhà che nắng, che mưa. Khi được Ủy ban Mặt trận Tổ quốc huyện Lộc Ninh hỗ trợ xây dựng căn nhà kiên cố, chị rất phấn khởi.
+10: Gia đình tôi không có đất đai, chồng tôi đi bắt cá bán mua gạo nuôi 5 đứa con. Hiện giờ, các con lớn lên lập gia đình hết rồi. Trước đây, tôi sống trong căn nhà dột nát, tôi đi xin xã và được cấp cho căn nhà. Cán bộ đến xem nhà, đỡ bố xây nhà mới. Địa phương bảo tôi góp vào, nhưng tôi không có tiền, địa phương hỗ trợ xây căn nhà, khi làm xong, các con đến đây ngủ đông vui lắm. Tôi trồng hạt điều được 4 năm nay, có nghề này cuộc sống tôi đỡ hơn, có tiền mua gạo, muối, bột ngọt.
+11: Quanh năm làm lụng vất vả, chị Thị Út ở xã Lộc Khánh, huyện Lộc Ninh vẫn không đủ khả năng cất căn nhà kiên cố. Năm 2023, gia đình chị được Mặt trận Tổ quốc hỗ trợ xây dựng nhà đại đoàn kết, vợ chồng chị thêm vào 150 triệu đồng để mở rộng diện tích xây dựng, đáp ứng đầy đủ nhu cầu sinh hoạt, nghỉ ngơi cho 4 thành viên trong gia đình.
+12: Để các hộ được hưởng sự giúp đỡ một cách chính xác, Ủy ban Mặt trận Tổ quốc Việt Nam tỉnh Bình Phước chỉ đạo Mặt trận Tổ quốc các cấp phối hợp với địa phương kiểm tra, khảo sát, bình xét, chọn đối tượng ưu tiên. Nhờ vậy, chủ trương xây dựng nhà đại đoàn kết được nhân dân đồng tình hưởng ứng rất cao và tổ chức, cá nhân, mạnh thường quân đều yên tâm đóng góp vào Quỹ vì người nghèo, chia sẻ trách nhiệm với cộng đồng.
+13: Ủy ban Nhân dân cùng Mặt trận Tổ quốc rà soát, đánh giá thực trạng về hộ nghèo khó khăn về nhà ở. Đồng thời tổ chức họp khu dân cư để bình xét, bình chọn các đối tượng. Trên cơ sở đó, Ban giảm nghèo của địa phương quyết định chọn hộ và lập danh sách gửi cấp huyện và tỉnh.
+14: Hai vợ chồng vất vả, lúc có con phải ở nhà một người để trông con. Lúc đó, ở nhà tạm, ở nhờ anh em. Nhà nước và mạnh thường quân đã hỗ trợ xây căn nhà này.
+15: Là hộ cận nghèo của xã Phú Văn, có ý chí vươn lên trong cuộc sống, nên vợ chồng anh được địa phương xem xét hỗ trợ 2 con bò để phát triển kinh tế. Ngoài 2 con bò, gia đình anh còn có 3 sào trồng cà phê và tranh thủ đi cạo mủ cao su để tăng thu nhập gia đình.
+16: Gia đình tôi vay 20 triệu để mua con bò nuôi, nhưng thấy bò ăn cỏ nhiều quá nên tôi bán bò chuyển qua nuôi con dê, con dê ăn đa dạng. Ban đầu tôi nuôi 5 con dê, giờ phát triển lên 8 con.
+17: Buổi chiều, tôi đi làm về tranh thủ cắt cỏ để sáng hôm sau có cỏ cho dê ăn. Trưa đi làm về tranh thủ cắt lá cây cho ăn. Hôm nào không đi làm, lùa dê ra ăn trong tự nhiên. Trước mắt là tận dụng được phân dê bón cho cây trồng. Khi nào khó khăn hoặc cần mua gì, tôi có thể bán để cải thiện cuộc sống.
+18: Trong quá trình triển khai xây dựng nhà ở cho hộ nghèo, Mặt trận Tổ quốc và chính quyền địa phương cũng gặp một số khó khăn. Đó là hộ nghèo, hộ dân tộc thiểu số không có đất ở, đất đang ở là đất nông nghiệp hoặc nằm trong khu quy hoạch. Các ngành, địa phương đã đưa ra nhiều giải pháp từng bước tháo gỡ nhằm giúp hộ nghèo sớm có nhà ở ổn định.
+---
+Output (only the JSON object, nothing else):

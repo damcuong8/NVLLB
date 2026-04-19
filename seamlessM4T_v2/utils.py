@@ -10,70 +10,191 @@ def compute_token_kd_loss(
     text_pivot_logits: torch.Tensor,
     audio_logits: torch.Tensor,
     labels: torch.Tensor,
+    tau_dkd: float = 2.0,
+    tau_dtkd: float = 2.0,
+    alpha: float = 1.0,
+    beta: float = 1.0,
+    beta_adaptive: bool = False,
+    beta_min: float = 1.0,
+    beta_max: float = 8.0,
+    dtkd_weight: float = 0.0,
+    ignore_index: int = -100,
+    reduction: str = "mean",
+) -> Tuple[torch.Tensor, int]:
+    """
+    Compute token-level Decoupled Knowledge Distillation (DKD) loss.
+
+    DKD splits KD into:
+      - TCKD: target-class KD
+      - NCKD: non-target-class KD
+    Final per-token loss:
+      alpha * TCKD + beta_eff * NCKD
+
+    If beta_adaptive is True, beta_eff is computed per batch from teacher margins:
+      m_i = p_t^{(i)}(top-1) - p_t^{(i)}(top-2)  (per valid token, over vocab V)
+      m_bar = mean_i(m_i)
+      beta_eff = beta_min + (1 - m_bar) * (beta_max - beta_min)
+
+    Reference:
+        Decoupled Knowledge Distillation (DKD): https://arxiv.org/pdf/2404.12711
+
+    Note:
+        Modified for this codebase: LM logits (B, L, V), ``ignore_index`` masking,
+        classic KD ``tau_dkd**2`` scaling, optional ``beta_adaptive``, and an optional
+        extra DTKD term via ``dtkd_weight``. Not a line-by-line reproduction of the paper.
+
+    Args:
+        text_pivot_logits: Teacher logits, shape (B, L, V).
+        audio_logits: Student logits, shape (B, L, V).
+        labels: Target token ids, shape (B, L). Positions with value == ignore_index are masked out.
+        tau_dkd: Temperature for DKD soft targets (TCKD/NCKD) and ``tau_dkd**2`` scaling.
+        tau_dtkd: Base temperature ``T`` inside ``compute_DTKD_loss`` (scales dynamic ``T_stu``, ``T_tea``).
+        beta_adaptive: If True, replace fixed beta with schedule from m_bar (requires V >= 2).
+        beta_min, beta_max: Range for adaptive beta (ignored if beta_adaptive is False).
+        dtkd_weight: Weight for extra Dynamic-Temperature KD (0 disables).
+        ignore_index: Value in labels used to ignore positions (commonly -100).
+        reduction: "mean" or "sum". "mean" divides by number of valid tokens.
+    
+    Returns:
+        kd_loss: scalar tensor (DKD loss, scaled by ``tau_dkd**2`` when DKD runs).
+        n_valid_tokens: int, number of tokens used in the loss (for logging).
+    """
+    assert text_pivot_logits.dim() == 3 and audio_logits.dim() == 3, "Logits must be (B,L,V)"
+    assert text_pivot_logits.shape == audio_logits.shape, "Teacher and student logits must have same shape"
+    assert labels.dim() == 2, "Labels must be (B, L)"
+    _, _, V = audio_logits.shape
+
+    valid_mask = labels != ignore_index  # (B, L)
+    n_valid_tokens_t = valid_mask.sum()
+    if n_valid_tokens_t.item() == 0:
+        return torch.zeros((), device=audio_logits.device, dtype=audio_logits.dtype), n_valid_tokens_t
+
+    T_dkd = float(tau_dkd)
+    student_log_prob = F.log_softmax(audio_logits / T_dkd, dim=-1)  # (B, L, V)
+    with torch.no_grad():
+        teacher_prob = F.softmax(text_pivot_logits / T_dkd, dim=-1)  # (B, L, V)
+
+    # Flatten valid tokens only: (N, V), labels: (N,)
+    s_log = student_log_prob[valid_mask]
+    t_prob = teacher_prob[valid_mask]
+    target = labels[valid_mask].long()
+    target_idx = target.unsqueeze(1)  # (N, 1)
+    eps = 1e-8
+
+    # ----- TCKD -----
+    s_t_log = s_log.gather(dim=1, index=target_idx)  # log p_s(y), (N,1)
+    t_t = t_prob.gather(dim=1, index=target_idx)  # p_t(y), (N,1)
+    s_t = s_t_log.exp()
+    s_nt = (1.0 - s_t).clamp_min(eps)
+    t_nt = (1.0 - t_t).clamp_min(eps)
+    s_nt_log = torch.log(s_nt)
+    t_t_log = torch.log(t_t.clamp_min(eps))
+    t_nt_log = torch.log(t_nt)
+    tckd_per_token = (t_t * (t_t_log - s_t_log) + t_nt * (t_nt_log - s_nt_log)).squeeze(1)  # (N,)
+
+    # ----- NCKD -----
+    non_target_mask = torch.ones_like(t_prob, dtype=torch.bool)
+    non_target_mask.scatter_(1, target_idx, False)
+    t_non = t_prob.masked_fill(~non_target_mask, 0.0)
+    s_non = s_log.exp().masked_fill(~non_target_mask, 0.0)
+    t_non = t_non / t_non.sum(dim=1, keepdim=True).clamp_min(eps)
+    s_non = s_non / s_non.sum(dim=1, keepdim=True).clamp_min(eps)
+    nckd_per_token = (t_non * (torch.log(t_non.clamp_min(eps)) - torch.log(s_non.clamp_min(eps)))).sum(dim=1)
+
+    if beta_adaptive and V >= 2:
+        top2_vals, _ = t_prob.topk(k=2, dim=-1)
+        m_per_token = top2_vals[:, 0] - top2_vals[:, 1]
+        m_bar = m_per_token.mean().clamp(0.0, 1.0)
+        beta_eff = beta_min + (1.0 - m_bar) * (beta_max - beta_min)
+    else:
+        beta_eff = beta
+
+    dkd_per_token = (alpha * tckd_per_token + beta_eff * nckd_per_token) * (T_dkd * T_dkd)
+
+    if reduction == "mean":
+        kd_loss = dkd_per_token.mean()
+    elif reduction == "sum":
+        kd_loss = dkd_per_token.sum()
+    else:
+        raise ValueError(f"Unknown reduction: {reduction}")
+
+    if dtkd_weight != 0.0:
+        dtkd_loss, _ = compute_DTKD_loss(
+            text_pivot_logits,
+            audio_logits,
+            labels,
+            tau=tau_dtkd,
+            ignore_index=ignore_index,
+            reduction=reduction,
+        )
+        kd_loss = kd_loss + dtkd_weight * dtkd_loss
+
+    return kd_loss, n_valid_tokens_t
+
+
+def compute_DTKD_loss(
+    text_pivot_logits: torch.Tensor,
+    audio_logits: torch.Tensor,
+    labels: torch.Tensor,
     tau: float = 2.0,
     ignore_index: int = -100,
     reduction: str = "mean",
 ) -> Tuple[torch.Tensor, int]:
     """
-    Compute token-level Knowledge Distillation (KL) loss between teacher logits
-    (text_pivot_logits) and student logits (text_logits), aligned by labels.
-    
-    Args:
-        text_pivot_logits: Teacher logits, shape (B, L, V).
-        audio_logits: Student logits, shape (B, L, V).
-        labels: Target token ids, shape (B, L). Positions with value == ignore_index are masked out.
-        tau: Temperature for softening distributions.
-        ignore_index: Value in labels used to ignore positions (commonly -100).
-        reduction: "mean" or "sum". "mean" divides by number of valid tokens.
-    
-    Returns:
-        kd_loss: scalar tensor (the KL loss, scaled by tau^2).
-        n_valid_tokens: int, number of tokens used in the loss (for logging).
+    Compute Dynamic Temperature Knowledge Distillation (DTKD) loss.
+
+    For each sample in batch, compute one dynamic temperature from the sample's
+    max logit, then apply KL(student || teacher) with DTKD scaling:
+        dtkd = KL * T_tea * T_stu
+
+    Reference:
+        Decoupled / dynamic-temperature formulation: https://arxiv.org/pdf/2203.08679
+
+    Note:
+        Modified: per-sequence temperature from mean of per-token max logits over
+        valid positions, ``ignore_index`` masking, and (B, L, V) layout. May differ
+        from the original paper in pooling or temperature details.
+
     """
-    # Basic checks
     assert text_pivot_logits.dim() == 3 and audio_logits.dim() == 3, "Logits must be (B,L,V)"
     assert text_pivot_logits.shape == audio_logits.shape, "Teacher and student logits must have same shape"
     assert labels.dim() == 2, "Labels must be (B, L)"
-    B, L, V = audio_logits.shape
 
-    # Create mask of valid positions (1 for valid tokens, 0 for ignored)
-    device = labels.device
-    mask = (labels != ignore_index).to(dtype=audio_logits.dtype, device=device)  # (B, L)
-    # Keep as tensor to avoid graph breaks under torch.compile
-    n_valid_tokens_t = mask.sum()  # 0-dim tensor
+    valid_mask = labels != ignore_index  # (B, L)
+    n_valid_tokens_t = valid_mask.sum()  # 0-dim tensor
+    if n_valid_tokens_t.item() == 0:
+        return torch.zeros((), device=audio_logits.device, dtype=audio_logits.dtype), n_valid_tokens_t
 
-    # Compute softened distributions
     T = float(tau)
-    # student: log-probs
-    student_log_prob = F.log_softmax(audio_logits / T, dim=-1)  # (B, L, V)
-    # teacher: probs (detach so teacher not in grad graph)
+    # One temperature per sample from mean(max-token-logits).
+    # max over vocab per token -> mean over valid tokens per sample.
+    valid_mask_f = valid_mask.to(dtype=audio_logits.dtype)
+    n_valid_per_sample = valid_mask_f.sum(dim=1, keepdim=True).clamp_min(1.0)  # (B, 1)
+    stu_token_max = audio_logits.amax(dim=-1)  # (B, L)
+    tea_token_max = text_pivot_logits.amax(dim=-1)  # (B, L)
+    l_stu_mx = ((stu_token_max * valid_mask_f).sum(dim=1, keepdim=True) / n_valid_per_sample).unsqueeze(-1)  # (B, 1, 1)
+    l_tea_mx = ((tea_token_max * valid_mask_f).sum(dim=1, keepdim=True) / n_valid_per_sample).unsqueeze(-1)  # (B, 1, 1)
+    denom = (l_tea_mx + l_stu_mx).clamp_min(1e-8)
+    T_stu = 2.0 * l_stu_mx / denom * T
+    T_tea = 2.0 * l_tea_mx / denom * T
+
+    student_log_prob = F.log_softmax(audio_logits / T_stu, dim=-1)  # (B, L, V)
     with torch.no_grad():
-        teacher_prob = F.log_softmax(text_pivot_logits / T, dim=-1)       # (B, L, V)
+        teacher_prob = F.softmax(text_pivot_logits / T_tea, dim=-1)  # (B, L, V)
 
-    # KL per token: F.kl_div expects input=log_prob (student) and target=prob (teacher)
-    # Use reduction='none' to keep per-element values, then sum over vocab to get per-token KL
-    kl_per_elem = F.kl_div(student_log_prob, teacher_prob, reduction="none", log_target=True)  # (B, L, V)
-    kl_per_token = kl_per_elem.sum(dim=-1)  # (B, L)
-
-    # apply mask: zero out ignored positions
-    kl_per_token = kl_per_token * mask  # (B, L)
-
-    # sum and scale by T^2 (Hinton et al.)
-    kl_sum = kl_per_token.sum()  # scalar
-
-    kd_loss = kl_sum * (T * T)
+    kl_per_token = F.kl_div(student_log_prob, teacher_prob, reduction="none").sum(dim=-1)  # (B, L)
+    scale_per_sample = T_tea.squeeze(-1).squeeze(-1) * T_stu.squeeze(-1).squeeze(-1)  # (B,)
+    dtkd_per_token = kl_per_token * scale_per_sample.unsqueeze(-1)  # (B, L)
+    dtkd_per_token = dtkd_per_token * valid_mask.to(dtype=audio_logits.dtype)
 
     if reduction == "mean":
-        # Safe divide without Python int conversion; clamp to avoid div-by-zero
-        kd_loss = kd_loss / n_valid_tokens_t.clamp_min(1)
+        dtkd_loss = dtkd_per_token.sum() / n_valid_tokens_t.clamp_min(1)
     elif reduction == "sum":
-        # already sum; keep as is
-        pass
+        dtkd_loss = dtkd_per_token.sum()
     else:
         raise ValueError(f"Unknown reduction: {reduction}")
 
-    # Return tensor for n_valid_tokens to preserve compile graph; callers can .item() for logging outside compiled regions
-    return kd_loss, n_valid_tokens_t
+    return dtkd_loss, n_valid_tokens_t
 
 
 def compute_encoder_kd_loss(

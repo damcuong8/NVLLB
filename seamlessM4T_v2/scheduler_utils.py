@@ -5,15 +5,54 @@ Extracted from train_kaggle.py for better modularity
 
 import math
 import logging
-from typing import Optional
+from typing import Callable, Optional
 
 import torch
-from torch.optim.lr_scheduler import LambdaLR
+from torch.optim.lr_scheduler import LRScheduler
 
 from configs import TrainingConfig
 
 
 logger = logging.getLogger(__name__)
+
+try:
+    from torch.optim.lr_scheduler import _warn_get_lr_called_within_step
+except ImportError:  # pragma: no cover
+    def _warn_get_lr_called_within_step(_scheduler) -> None:
+        return
+
+
+class GroupInitialLambdaLR(LRScheduler):
+    """
+    Shared warmup/cosine schedule applied per param group: at each step,
+    ``lr = initial_lr * lr_lambda(last_epoch)`` using each group's own
+    ``initial_lr`` (read every step).
+
+    Unlike :class:`~torch.optim.lr_scheduler.LambdaLR`, new parameter groups
+    added later via ``optimizer.add_param_group`` are included automatically;
+    no need to resize the scheduler's internal ``base_lrs`` list.
+    """
+
+    def __init__(
+        self,
+        optimizer: torch.optim.Optimizer,
+        lr_lambda: Callable[[int], float],
+        last_epoch: int = -1,
+    ) -> None:
+        self.lr_lambda = lr_lambda
+        super().__init__(optimizer, last_epoch)
+
+    def get_lr(self) -> list[float]:
+        _warn_get_lr_called_within_step(self)
+        m = float(self.lr_lambda(self.last_epoch))
+        out: list[float] = []
+        for group in self.optimizer.param_groups:
+            base = group["initial_lr"]
+            if isinstance(base, torch.Tensor):
+                out.append(float(m * base))
+            else:
+                out.append(m * float(base))
+        return out
 
 
 def get_current_lr_multiplier(
@@ -50,7 +89,7 @@ def create_cosine_scheduler(
     num_training_steps: int,
     warmup_steps: Optional[int] = None,
     min_lr_ratio: Optional[float] = None,
-) -> LambdaLR:
+) -> GroupInitialLambdaLR:
     """
     Create LR scheduler: linear warmup -> cosine decay to min_lr_ratio.
     
@@ -62,7 +101,7 @@ def create_cosine_scheduler(
         min_lr_ratio: final LR ratio relative to base_lr; if None uses config default
         
     Returns:
-        a torch.optim.lr_scheduler.LambdaLR scheduler
+        :class:`GroupInitialLambdaLR` (safe when ``add_param_group`` is used mid-training)
     """
     if warmup_steps is None:
         warmup_steps = max(config.min_warmup_steps, int(config.warmup_ratio * num_training_steps))
@@ -84,7 +123,7 @@ def create_cosine_scheduler(
             logger.debug(f"[Scheduler] Step {step}: cosine decay, progress={progress:.4f}, multiplier={multiplier:.6f}")
         return multiplier
 
-    scheduler = LambdaLR(optimizer, lr_lambda)
+    scheduler = GroupInitialLambdaLR(optimizer, lr_lambda)
 
     logger.info(
         f"Created cosine scheduler with {warmup_steps} warmup steps out of {num_training_steps} total steps, "

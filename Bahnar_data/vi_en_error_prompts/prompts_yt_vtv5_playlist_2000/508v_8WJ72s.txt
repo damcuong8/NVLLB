@@ -1,0 +1,39 @@
+You are a translator. Translate each Vietnamese sentence below into English.
+Rules: translate literally (sát nghĩa); do not rephrase. Keep the same tone (formal/news).
+Input format: one line per sentence: <id>: <Vietnamese text>
+Output: a single JSON array only. Each item is an object with keys "id" and "translation".
+Example output:
+[
+    {"id": "0", "translation": "Hello."},
+    {"id": "1", "translation": "Good morning."}
+]
+Do not output anything except the JSON array (no markdown, no explanation).
+
+---
+0: Kính chào quý vị và các bạn! Mời quý vị và các bạn theo dõi Chương trình tiếng Ba Na của Đài Truyền hình Việt Nam.
+1: Trong các nghi lễ thờ cúng của người Dao không thể thiếu tranh thờ. Loại tranh này được treo chỗ trang trọng, không chỉ thể hiện niềm tin của con người về Thần linh, vũ trụ, các hiện tượng trong cuộc sống từ thuở xa xưa, mà còn có ý nghĩa giáo dục con người hướng thiện. Hiện nay có nhiều bộ tranh thờ cổ của người Dao có tuổi đời hàng trăm năm, như sợi dây kết nối tâm linh truyền từ đời này qua đời khác.
+2: Nằm ở lưng chừng của Dãy núi Hoàng Liên Sơn, bản Pô Xin Ngài, xã Trung Chải, Sa Pa được mọi người biết đến bởi nơi đây là vùng đất định cư lâu đời của cộng đồng dân tộc Dao Đỏ, với những nét đẹp văn hóa còn được lưu giữ.
+3: Đây là ông Chảo Sênh Nhàn, một thầy Tào có tiếng ở vùng đất này. Ông được biết đến là người có sắc tâm linh cho các bản, đồng thời là nghệ nhân vẽ tranh thờ nổi tiếng. Hiện nay, cộng đồng người Dao ở Lào Cai và các tỉnh khu vực Tây Bắc, chỉ có duy nhất mình ông vẽ được tranh thờ.
+4: Tranh thờ của người Dao thường được lưu giữ qua nhiều đời, nên rất coi trọng đến chất liệu giấy.
+5: Giấy vẽ tranh là giấy dó có xuất xứ từ miền xuôi, vùng Đồng bằng Bắc Bộ. Đây là loại giấy thường được các làng tranh nổi tiếng như Đông Hồ sử dụng do đặc tính xốp, nhẹ, bền dai, không nhòe, khi viết, vẽ ít bị mối mọt ẩm mốc. Trước kia, người Dao cũng thường tự làm được giấy dó, nhưng hiện nay trên thị trường sẵn có, nên họ không tự làm mà ra chợ mua về dùng.
+6: Sau khi mang giấy về, gia chủ sẽ chế biến một loại keo đặc biệt có độ bền dính cao được làm từ gạo nếp, da trâu băm nhỏ và vài lá cây rừng.
+7: Tất cả các nguyên liệu trên được cho vào nồi đun sôi nhỏ lửa khoảng 4 ngày 4 đêm để tạo ra chất hồ kết dính dùng để bôi giấy. Khi đã tạo ra chất hồ kết dính, họ trải giấy dó ra, phết hồ lên từng tấm giấy. Cứ như vậy, khoảng 15 tấm giấy dó được bôi vào nhau, tạo nên một tấm giấy dày khoảng 0,3mm, độ rộng dài của giấy theo một khuôn mẫu nhất định, mà người vẽ tranh quy định. Khi đã hoàn thiện, tấm giấy được treo ở chỗ thoáng gió dưới bóng râm, để lớp keo kết dính khô tự nhiên. Sau đó, giấy được mang treo trên gác bếp để tránh ẩm mốc, hư hỏng.
+8: Mỗi bộ tranh thờ thường có 36 bức với kích cỡ rộng 50cm, dài khoảng 1m được nghệ nhân hoàn thiện trong vòng 1 năm. Tương đương với đó là có khoảng 600 tờ giấy dó được sử dụng. Việc chuẩn bị giấy là công đoạn đầu tiên trong quy trình làm tranh phức tạp mà ông Nhàn và những người đàn ông trong dòng tộc tự tay thực hiện với sự cẩn trọng, tôn nghiêm nguyên tắc, lễ luật của dân tộc mình.
+9: Hôm nay, ông Chảo Sênh Nhàn chuẩn bị vẽ tranh làm Lễ cấp sắc cho một gia đình người Dao ở xã Trịnh Tường, huyện Bát Xát. Theo phong tục, trước khi bắt tay vào làm tranh sẽ có một lễ cúng nhỏ dâng lên Ông Tổ nghề tranh được tổ chức tại nhà của thầy Tào.
+10: Tôi phải giữ gìn thân thể sạch sẽ, đặc biệt phải cách ly với phụ nữ, tránh phá cây cối, hoặc làm những điều xúc phạm đến thần linh, hạn chế cho người lạ vào phòng để cảm xúc của người vẽ không bị ảnh hưởng.
+11: Các công đoạn để vẽ tranh đều được thực hiện trong gian phòng gần 20m2 này. Tất cả các bức vẽ và vật dụng để thực hiện vẽ tranh không được mang ra ngoài gian phòng, bởi theo quan niệm tất cả đều phải sạch sẽ, yên tĩnh, người vẽ mới chuyển vào bức tranh những yếu tố tâm linh.
+12: Tranh thờ của người Dao mang sắc thái và giá trị thẩm mỹ rất riêng. Tranh có bố cục hẹp, dài với dày đặc các nhân vật Thần linh. Các nhân vật này lại tuân theo một quy tắc xã hội. Nhân vật nào có quyền năng lớn, được vẽ to, chiếm vị trí trung tâm và các vị Thần ít quyền năng hơn sẽ được vẽ đơn giản và nhỏ hơn.
+13: Màu sắc tranh thờ là màu nước hình thành do các sắc tố được hòa tan vào nước, tạo ra một dung dịch có màu sắc không pha trộn.
+14: Một trong những điều đáng chú ý nhất là phong cách nghệ thuật trong tranh thờ được sử dụng triệt để, tạo nên hiệu quả rất cao, nghĩa là trong cùng một khuôn tranh, người ta bắt gặp đủ các lớp không gian, thời gian thực và ảo khác nhau, các Thần chính, Thần phụ, ma quỷ và con người trên cùng một mặt tranh.
+15: Lại có những bức tranh thờ vẽ đủ các cảnh từ mặt đất lên bầu trời, từ núi sông tới biển cả, từ địa ngục tới tiên cảnh tùy theo trí tưởng tượng của người xem. Điều ấy khiến không gian tranh mênh mang, thời gian trong tranh vô tận, không ghim chặt vào một thời điểm sáng hay chiều nào. Xét về mặt nào đó, đây là một sự giải phóng về mặt tư tưởng, là một thành công trong tư duy sáng tác của người vẽ tranh.
+16: Màu sắc của bức vẽ cũng tùy thuộc vào chủ đề hay nhân vật mà đưa ra những gam màu có đặc thù tương ứng, như bức Tam Thanh thì gam màu chủ đạo cũng như trang phục là màu xanh da trời, màu xanh lá cây, màu trắng.
+17: Điểm chung trong các bức vẽ Thần linh là các vị Thần đều thể hiện được nét uy vũ trên nền hào quang.
+18: Khác với nhiều tộc người vùng miền núi phía Bắc, trong nghi lễ thờ cúng của mình, người Dao luôn sử dụng rất nhiều tranh và trong mỗi nghi lễ như ngày Tết, Lễ cấp sắc, Tết Nhảy lại có những loại tranh riêng.
+19: Nội dung của tranh thể hiện quan niệm của con người thuở sơ khai về vũ trụ theo tục thờ Đạo giáo đã được người Dao bản địa hóa thành bản sắc văn hóa đặc trưng.
+20: Trong đó, Thần Tiên chính là thế lực bảo trợ cho cuộc sống của con người thông qua ba vị Thần có quyền lực tối thượng cai quản ở 3 nơi là Thần Ngọc Thanh cai quản trên Trời, Thần Thượng Thanh cai quản trần gian, Thần Thái Thanh cai quản âm phủ.
+21: Trong ba vị Thần linh này, Thần Ngọc Thanh có vị trí cao hơn cả.
+22: Ba vị này có khi được vẽ độc lập trong từng bức tranh, nhưng cũng có khi được vẽ chung với nhau hoặc các vị này được vẽ hòa cùng với hàng loạt các vị Thần linh khác.
+23: Tuy chung lại, 3 vị Thần Tam Thanh luôn giữ vị trí trung tâm trong các bộ tranh thờ của người Dao.
+24: Trở lại bản Pô Xin Ngài, thời gian nơi đây như chậm lại, ông Nhàn vẫn miệt mài chỉ dạy cho cậu con trai út những nét vẽ, những mảng màu sáng tối trên từng bức tranh. Với niềm tin cậu con út Chảo Sênh Tú sẽ là người nối nghiệp ông, để vẽ tiếp những bức tranh thờ, lưu giữ những giá trị văn hóa mà ông và thế hệ đi trước đã gìn giữ bao đời nay.
+---
+Output (only the JSON array, nothing else):

@@ -315,9 +315,11 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         var_pred_dropout=0.5,
         vocoder_offset=4,
         # attention residual config (0 = disabled)
-        speech_encoder_attn_res_block_size=24,
+        speech_encoder_attn_res_block_size=4,
         encoder_attn_res_block_size=0,
         decoder_attn_res_block_size=0,
+        # Initial scalar logit for sigmoid mix gate in attention-residual blocks (see `block_attn_res`)
+        attn_res_mix_gate_logit_init=-8.0,
         **kwargs,
     ):
         # Call parent class constructor with relevant parameters
@@ -424,5 +426,6 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         self.speech_encoder_attn_res_block_size = speech_encoder_attn_res_block_size
         self.encoder_attn_res_block_size = encoder_attn_res_block_size
         self.decoder_attn_res_block_size = decoder_attn_res_block_size
+        self.attn_res_mix_gate_logit_init = attn_res_mix_gate_logit_init
 
 __all__ = ["SeamlessM4Tv2Config"]
