@@ -28,10 +28,9 @@ from .optimizer_utils import (
     add_new_param_groups_to_optimizer,
 )
 from .scheduler_utils import (
-    GroupInitialLambdaLR,
+    GroupCosineWarmupLR,
     create_cosine_scheduler,
     get_current_lr_multiplier,
-    get_scheduler,
 )
 
 # Training stages
@@ -71,10 +70,9 @@ __all__ = [
     # Optimizer & Scheduler
     "create_optimizer",
     "add_new_param_groups_to_optimizer",
-    "GroupInitialLambdaLR",
+    "GroupCosineWarmupLR",
     "create_cosine_scheduler",
     "get_current_lr_multiplier",
-    "get_scheduler",
     
     # Training stages
     "setup_stage_a",

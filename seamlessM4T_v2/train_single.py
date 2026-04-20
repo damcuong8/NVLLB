@@ -7,7 +7,7 @@ Uses CurriculumTrainer from trainer.py
 import os
 import logging
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import StatefulDataLoader
 import argparse
 
 # Import modules
@@ -42,7 +42,7 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
-# Mitigate CUDA memory fragmentation unless user already set it externally.
+# Mitigate CUDA memory fragmentation
 os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 
 
@@ -64,7 +64,6 @@ def main(config: TrainingConfig | None = None):
 
     init_wandb_if_enabled(config)
 
-    # Create output directory
     os.makedirs(config.output_dir, exist_ok=True)
     
     # Load pretrained model
@@ -77,7 +76,6 @@ def main(config: TrainingConfig | None = None):
         compile_backend = config.torch_compile_backend
         compile_fullgraph = config.torch_compile_fullgraph
         
-        # Configure torch._dynamo for verbose logging and debugging
         try:
             import torch._dynamo.config as dynamo_config
             # Enable capturing scalar outputs to reduce graph breaks
@@ -120,17 +118,6 @@ def main(config: TrainingConfig | None = None):
                 fullgraph=config.torch_compile_fullgraph_teacher,
             )
     
-    # DEBUG: verification of config values after model loading
-    logger.info("="*80)
-    logger.info("🔍 DEBUG: Final Model Config Verification")
-    logger.info("="*80)
-    logger.info(f"  model.config.encoder_layerdrop: {model.config.encoder_layerdrop}")
-    logger.info(f"  model.config.decoder_layerdrop: {model.config.decoder_layerdrop}")
-    logger.info(f"  model.config.speech_encoder_dropout: {model.config.speech_encoder_dropout}")
-    logger.info(f"  model.config.speech_encoder_layerdrop: {model.config.speech_encoder_layerdrop}")
-    logger.info("="*80)
-    
-    # Enable gradient checkpointing based on config
     if config.gradient_checkpointing:
         logger.info("Configuring gradient checkpointing for student model...")
         _enable_gradient_checkpointing(model, config)
@@ -205,8 +192,7 @@ def main(config: TrainingConfig | None = None):
         logger.warning("  Reason: torchaudio SpecAugment failed to initialize")
     logger.info("="*80)
     
-    # Create DataLoader (no DistributedSampler for single GPU)
-    train_dataloader = DataLoader(
+    train_dataloader = StatefulDataLoader(
         train_dataset,
         batch_size=config.per_device_train_batch_size,
         shuffle=True,
@@ -225,10 +211,9 @@ def main(config: TrainingConfig | None = None):
     logger.info(f"Steps per epoch: {num_update_steps_per_epoch}")
     logger.info(f"Total training steps: {total_training_steps}")
     
-    # Calculate stage steps using config method
+    # Calculate stage steps
     stage_a_steps, stage_b_steps, stage_c_steps = config.calculate_stage_steps(total_training_steps)
     
-    # Update config with calculated values
     if config.stage_a_steps is None:
         config.stage_a_steps = stage_a_steps
     
@@ -257,20 +242,32 @@ def main(config: TrainingConfig | None = None):
     setup_stage_a(model, config)
     
     # Create optimizer and scheduler
-    # IMPORTANT: Warmup should be calculated based on TOTAL training steps, not just Stage A
+    # IMPORTANT: Warmup is calculated based on TOTAL training steps, not just Stage A
     warmup_steps = max(config.min_warmup_steps, int(config.warmup_ratio * total_training_steps))
     optimizer = create_optimizer(model, config, stage="A")
     scheduler = create_cosine_scheduler(optimizer, config, total_training_steps, warmup_steps)
     
     logger.info(f"✓ Created optimizer and scheduler (warmup: {warmup_steps} steps out of {total_training_steps} total steps)")
     
+    trainer = CurriculumTrainer(
+        model=model,
+        teacher_model=teacher_model,
+        train_dataloader=train_dataloader,
+        optimizer=optimizer,
+        scheduler=scheduler,
+        config=config,
+        rank=0,
+        processor=processor,
+        feature_extractor=feature_extractor,
+        stage_steps={"A": stage_a_steps, "B": stage_b_steps, "C": stage_c_steps},
+    )
+
     # Initialize resume_metadata
     resume_metadata = None
     
     # Resume from checkpoint if specified
     if config.resume_from_checkpoint is not None:
         checkpoint_path = config.resume_from_checkpoint
-        # If checkpoint_path is a directory containing checkpoints, find latest
         if os.path.isdir(checkpoint_path) and not checkpoint_path.endswith("checkpoint-"):
             checkpoint_dir = os.path.join(config.output_dir, "checkpoints") if config.checkpoint_dir is None else config.checkpoint_dir
             if checkpoint_path == checkpoint_dir or checkpoint_path == os.path.join(config.output_dir, "checkpoints"):
@@ -281,14 +278,14 @@ def main(config: TrainingConfig | None = None):
         
         logger.info(f"Resuming training from checkpoint: {checkpoint_path}")
         
-        # Load checkpoint
         try:
-            # Prefer generic loader first: it auto-detects pytorch_model.bin vs DCP.
+            # Load checkpoint which auto-detects pytorch_model.bin vs DCP.
             resume_metadata = load_checkpoint(
                 checkpoint_path=checkpoint_path,
                 model=model,
                 optimizer=optimizer,
                 scheduler=scheduler,
+                scaler=trainer.scaler,
                 config=config,
                 dataloader=train_dataloader,
                 strict=False,
@@ -307,7 +304,7 @@ def main(config: TrainingConfig | None = None):
                     scheduler=scheduler,
                     config=config,
                     dataloader=train_dataloader,
-                    scaler=None,  # Will be set in trainer
+                    scaler=trainer.scaler,
                 )
                 logger.info(f"✓ Resumed from DCP checkpoint: step={resume_metadata.get('step', '?')}, "
                            f"global_step={resume_metadata.get('global_step', '?')}, "
@@ -316,26 +313,11 @@ def main(config: TrainingConfig | None = None):
                 logger.error(f"Failed to resume from checkpoint: {e2}")
                 raise
     
-    # Create trainer
-    trainer = CurriculumTrainer(
-        model=model,
-        teacher_model=teacher_model,
-        train_dataloader=train_dataloader,
-        optimizer=optimizer,
-        scheduler=scheduler,
-        config=config,
-        rank=0,
-        processor=processor,
-        feature_extractor=feature_extractor,
-        stage_steps={"A": stage_a_steps, "B": stage_b_steps, "C": stage_c_steps},
-    )
-    
     # Restore trainer state from checkpoint if resumed
     if resume_metadata is not None:
         trainer.global_step = resume_metadata.get('global_step', 0)
         logger.info(f"Restored trainer global_step to {trainer.global_step}")
         
-        # Restore scaler state if available
         if trainer.scaler is not None and 'scaler' in resume_metadata:
             try:
                 trainer.scaler.load_state_dict(resume_metadata['scaler'])
@@ -380,7 +362,6 @@ def main(config: TrainingConfig | None = None):
             logger.info("Training already completed, nothing to resume")
             global_step = trainer.global_step
     else:
-        # Train Stage A (normal start)
         trainer.train_stage(stage="A", num_steps=stage_a_steps)
         global_step = trainer.global_step
     
@@ -465,7 +446,7 @@ if __name__ == "__main__":
     if args.config is not None:
         with open(args.config, "r", encoding="utf-8") as f:
             cfg_dict = yaml.safe_load(f) or {}
-        # Build TrainingConfig from YAML dict (keys must match TrainingConfig fields)
+        # Build TrainingConfig from YAML dict
         config = TrainingConfig(**cfg_dict)
         main(config)
     else:

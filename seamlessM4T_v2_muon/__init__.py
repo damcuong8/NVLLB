@@ -71,7 +71,7 @@ __all__ = [
     # Optimizer & Scheduler
     "create_optimizer",
     "add_new_param_groups_to_optimizer",
-    "GroupInitialLambdaLR",
+    "GroupCosineWarmupLR",
     "create_cosine_scheduler",
     "get_current_lr_multiplier",
     "get_scheduler",

@@ -1,0 +1,9 @@
+checkpoint: /home/uet/cuongdam/S2T/seamlessM4T_v2/output2/checkpoints/checkpoint-8500
+test_csv:
+  - /home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/test_split.csv
+  - /home/uet/cuongdam/S2T/Bahnar_data/final_dataset/oneway_radio/oneway_merged.csv
+audio_col: Audio_path
+beam_size: 5
+max_samples: null
+batch_size: 4
+log_level: INFO

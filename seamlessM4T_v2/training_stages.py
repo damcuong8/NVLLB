@@ -82,20 +82,16 @@ def setup_stage_a(model: nn.Module, config: TrainingConfig):
     logger.info("Setting up Stage A: Encoder-only training")
     logger.info("="*70)
     
-    # Freeze text decoder
     freeze_module(model.text_decoder, freeze=True)
     logger.info("✓ Text decoder frozen")
     
-    # Freeze lm_head
     freeze_module(model.lm_head, freeze=True)
     logger.info("✓ LM head frozen")
     
-    # Unfreeze speech encoder
     freeze_module(model.speech_encoder, freeze=False)
     model.speech_encoder.train()
     logger.info("✓ Speech encoder trainable")
     
-    # Count trainable parameters
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     logger.info(f"Trainable parameters: {trainable_params:,} / {total_params:,} ({100*trainable_params/total_params:.2f}%)")
@@ -197,16 +193,13 @@ def setup_stage_c(model: nn.Module, config: TrainingConfig):
     logger.info("Setting up Stage C: Full decoder unfrozen")
     logger.info("="*70)
     
-    # Unfreeze entire text decoder
     freeze_module(model.text_decoder, freeze=False)
     model.text_decoder.train()
     logger.info("✓ All decoder layers unfrozen")
     
-    # Unfreeze lm_head
     freeze_module(model.lm_head, freeze=False)
     logger.info("✓ LM head unfrozen")
     
-    # Count trainable parameters
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     logger.info(f"Trainable parameters: {trainable_params:,} / {total_params:,} ({100*trainable_params/total_params:.2f}%)")

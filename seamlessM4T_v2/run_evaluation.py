@@ -9,101 +9,31 @@ Usage:
 import argparse
 import csv
 import json
+import logging
 import os
 import sys
-from collections import defaultdict
+import datetime
 from pathlib import Path
-
-# Thư mục gốc repo S2T (nơi đặt test_evaluation.py) — dùng resolve path CSV/checkpoint tương đối
-REPO_ROOT = Path(__file__).resolve().parent
-# File test thực tế nằm dưới Bahnar_data (không phải S2T/final_dataset/...)
-_TEST_CSV_CANDIDATES = [
-    REPO_ROOT / "Bahnar_data" / "final_dataset" / "test_csv" / "test_500.csv",
-    REPO_ROOT / "final_dataset" / "test_csv" / "test_500.csv",
-    REPO_ROOT / "Test_S2T_Bahnar" / "oneway_test.csv",
-]
-
-
-def _default_test_csv() -> str:
-    for p in _TEST_CSV_CANDIDATES:
-        if p.is_file():
-            return str(p.resolve())
-    return str(_TEST_CSV_CANDIDATES[0].resolve())
-
-
-def _resolve_data_path(path: str) -> str:
-    """Nếu path tương đối: thử CWD trước, rồi REPO_ROOT (để chạy từ bất kỳ đâu)."""
-    path = (path or "").strip()
-    if not path:
-        return path
-    if os.path.isabs(path):
-        return path
-    if os.path.isfile(path):
-        return os.path.abspath(path)
-    for base in (REPO_ROOT, REPO_ROOT / "Bahnar_data"):
-        alt = base / path
-        if alt.is_file():
-            return str(alt.resolve())
-    return path
+from collections import defaultdict
+from typing import List, Union
 
 import torch
+import yaml
 from transformers import AutoProcessor, SeamlessM4TFeatureExtractor
 
 from configs import TrainingConfig
 from model_utils import load_pretrained_model
 from evaluation import Evaluator
-from speech2text_model_v2 import SeamlessM4Tv2ForSpeechToText
+from seamlessm4t_v2 import SeamlessM4Tv2ForSpeechToText
 from checkpoint_utils import load_checkpoint
-from safetensors.torch import safe_open
-from torch.distributed.checkpoint.format_utils import dcp_to_torch_save
+
+logger = logging.getLogger(__name__)
+DEFAULT_CONFIG_PATH = Path(__file__).with_name("run_evaluation.config.yaml")
 
 
-def _validate_local_model_dir(model_dir: str):
-    index_path = os.path.join(model_dir, "model.safetensors.index.json")
-    if not os.path.isfile(index_path):
-        print(f"[DEBUG] No index file found at {index_path} — skipping shard validation")
-        return
-
-    try:
-        with open(index_path, "r", encoding="utf-8") as f:
-            index_data = json.load(f)
-    except Exception as e:
-        print(f"[DEBUG] Failed to read index file {index_path}: {e}")
-        return
-
-    shard_files = sorted(set(index_data.get("weight_map", {}).values()))
-    if not shard_files:
-        print(f"[DEBUG] No shard entries found in index file {index_path}")
-        return
-
-    missing = []
-    corrupted = []
-
-    for shard in shard_files:
-        shard_path = os.path.join(model_dir, shard)
-        if not os.path.isfile(shard_path):
-            missing.append(shard)
-            continue
-
-        try:
-            with safe_open(shard_path, framework="pt") as f:
-                _ = list(f.keys())
-        except Exception as e:
-            corrupted.append((shard, str(e)))
-
-    if missing:
-        print("[DEBUG] Missing shard files:")
-        for shard in missing:
-            print(f"  - {shard}")
-    else:
-        print("[DEBUG] All shard files listed in index are present")
-
-    if corrupted:
-        print("[DEBUG] Shards that failed to open:")
-        for shard, error in corrupted:
-            print(f"  - {shard}: {error}")
-    else:
-        print("[DEBUG] All shard files opened successfully")
+def _setup_logging(log_level: str = "INFO") -> None:
+    level = getattr(logging, (log_level or "INFO").upper(), logging.INFO)
+    logging.basicConfig(level=level, format="%(asctime)s | %(levelname)s | %(message)s")
 
 
 def print_state_dict_summary(checkpoint_state_dict, model_state_dict=None):
@@ -406,186 +336,129 @@ def compare_model_params_before_after(model_state_dict_before, model_state_dict_
     
     print("="*80 + "\n")
 
-
-def _load_checkpoint_state_dict(checkpoint_path: str):
-    """Load state dict from checkpoint file for comparison purposes."""
-    if not os.path.exists(checkpoint_path):
-        print(f"  ⚠️  Checkpoint file not found: {checkpoint_path}")
-        return None, None
-    
-    try:
-        # Try loading as PyTorch checkpoint first
-        checkpoint = torch.load(checkpoint_path, map_location="cpu")
-        
-        # Debug: print checkpoint structure
-        if isinstance(checkpoint, dict):
-            print(f"  [DEBUG] Checkpoint file: {checkpoint_path}")
-            print(f"  [DEBUG] Checkpoint top-level keys: {list(checkpoint.keys())}")
-            
-            # Check for model key
-            if "model" in checkpoint:
-                state_dict = checkpoint["model"]
-                print(f"  [DEBUG] Found 'model' key with {len(state_dict)} parameters")
-                if isinstance(state_dict, dict) and len(state_dict) == 0:
-                    print(f"  ⚠️  WARNING: 'model' key exists but is empty!")
-            else:
-                # Check if checkpoint is directly a state dict (HuggingFace format)
-                # Filter out non-tensor keys (like epoch, step, etc.)
-                tensor_keys = {k: v for k, v in checkpoint.items() if isinstance(v, torch.Tensor)}
-                non_tensor_keys = {k: v for k, v in checkpoint.items() if not isinstance(v, torch.Tensor)}
-                
-                if tensor_keys:
-                    state_dict = tensor_keys
-                    print(f"  [DEBUG] Checkpoint is state dict format with {len(state_dict)} parameters")
-                    if non_tensor_keys:
-                        print(f"  [DEBUG] Non-tensor keys in checkpoint: {list(non_tensor_keys.keys())}")
-                else:
-                    print(f"  ⚠️  WARNING: Checkpoint has no tensor keys! Non-tensor keys: {list(non_tensor_keys.keys())}")
-                    return None, checkpoint
-        else:
-            print(f"  ⚠️  Checkpoint is not a dictionary: {type(checkpoint)}")
-            return None, None
-        
-        return state_dict, checkpoint
-    except Exception as e:
-        print(f"  ⚠️  Failed to load checkpoint state dict for comparison: {e}")
-        import traceback
-        print(f"  [DEBUG] Traceback: {traceback.format_exc()}")
-        return None, None
+def _load_yaml_config(config_path: str | None) -> dict:
+    if not config_path:
+        return {}
+    config_file = Path(config_path)
+    if not config_file.is_file():
+        raise FileNotFoundError(f"Config file not found: {config_file}")
+    with open(config_file, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"YAML config must be a mapping/object: {config_file}")
+    return data
 
 
-def main():
+def _parse_args():
+    pre_parser = argparse.ArgumentParser(add_help=False)
+    pre_parser.add_argument("--config", type=str, default=str(DEFAULT_CONFIG_PATH), help="Path to YAML config file")
+    pre_args, _ = pre_parser.parse_known_args()
+    yaml_defaults = _load_yaml_config(pre_args.config)
+
     parser = argparse.ArgumentParser(description="Test evaluation on Speech-to-Text model")
+    parser.add_argument("--config", type=str, default=pre_args.config, help="Path to YAML config file")
     parser.add_argument(
         "--checkpoint",
         type=str,
-        default="output/checkpoints/checkpoint-1847",
+        default=yaml_defaults.get("checkpoint"),
         help="Path to local PyTorch checkpoint (.bin/.pt/.safetensors)",
     )
 
     parser.add_argument(
         "--test_csv",
         type=str,
-        default=_default_test_csv(),
+        default=yaml_defaults.get("test_csv"),
         help="Path to test CSV (default: first existing among Bahnar_data/final_dataset/..., final_dataset/..., Test_S2T_Bahnar/oneway_test.csv)",
     )
-    parser.add_argument("--audio_col", type=str, default="Audio_path", help="Column name for audio files")
-    parser.add_argument("--beam_size", type=int, default=5, help="Beam size for beam search")
-    parser.add_argument("--max_samples", type=int, default=500, help="Maximum samples to evaluate (None for all)")
-    parser.add_argument("--batch_size", type=int, default=8, help="Batch size (typically 1 for beam search)")
-    args = parser.parse_args()
+    parser.add_argument("--audio_col", type=str, default=yaml_defaults.get("audio_col", "Audio_path"), help="Column name for audio files")
+    parser.add_argument("--beam_size", type=int, default=yaml_defaults.get("beam_size", 5), help="Beam size for beam search")
+    parser.add_argument("--max_samples", type=int, default=yaml_defaults.get("max_samples"), help="Maximum samples to evaluate (None for all)")
+    parser.add_argument("--batch_size", type=int, default=yaml_defaults.get("batch_size", 8), help="Batch size (typically 1 for beam search)")
+    parser.add_argument("--log_level", type=str, default=yaml_defaults.get("log_level", "INFO"), help="Logging level: DEBUG, INFO, WARNING, ERROR")
+    return parser.parse_args()
 
-    args.test_csv = _resolve_data_path(args.test_csv)
-    if not os.path.isfile(args.test_csv):
-        tried = "\n".join(f"    - {p}" for p in _TEST_CSV_CANDIDATES)
-        print(
-            "Error: test CSV not found.\n"
-            f"  Resolved path: {args.test_csv}\n"
-            f"  S2T repo root:  {REPO_ROOT}\n"
-            "  Default search order:\n"
-            f"{tried}\n"
-            "  Pass --test_csv=/absolute/path/to/your.csv",
-            file=sys.stderr,
-        )
+
+def _normalize_test_csv_input(test_csv: Union[str, List[str], None]) -> Union[str, List[str], None]:
+    if test_csv is None:
+        return None
+    if isinstance(test_csv, list):
+        return [str(p).strip() for p in test_csv if str(p).strip()]
+    if isinstance(test_csv, str):
+        value = test_csv.strip()
+        if not value:
+            return None
+        # Allow comma-separated values from CLI.
+        if "," in value:
+            parts = [p.strip() for p in value.split(",") if p.strip()]
+            return parts
+        return value
+    raise ValueError("test_csv must be a string or list of strings")
+
+
+def _validate_test_csv(test_csv: Union[str, List[str], None]) -> None:
+    if test_csv is None:
+        logger.error("Error: test CSV not provided")
         sys.exit(1)
 
-    # Load config
-    config = TrainingConfig(
+    paths = test_csv if isinstance(test_csv, list) else [test_csv]
+    missing_paths = [path for path in paths if not os.path.isfile(path)]
+    if missing_paths:
+        logger.error("Error: test CSV file(s) not found: %s", ", ".join(missing_paths))
+        sys.exit(1)
+
+
+def _build_config():
+    return TrainingConfig(
         use_kd=False,
         use_token_kd=False,
-        use_encoder_kd=False
+        use_encoder_kd=False,
     )
-    
 
-    if args.checkpoint is not None:
-        checkpoint_path = args.checkpoint
-        
-        print(f"Loading model from checkpoint: {checkpoint_path}")
-        
-        def _ensure_torch_checkpoint(path: str) -> str:
-            """Convert DCP shards to pytorch_model.bin if needed."""
-            if os.path.isfile(path):
-                return path
-            if os.path.isdir(path):
-                candidate = os.path.join(path, "pytorch_model.bin")
-                if os.path.isfile(candidate):
-                    return candidate
-                metadata_file = os.path.join(path, ".metadata")
-                has_dcp = os.path.isfile(metadata_file) or any(
-                    entry.startswith("__") and entry.endswith(".distcp")
-                    for entry in os.listdir(path)
-                    if os.path.isdir(os.path.join(path, entry))
-                )
-                if has_dcp:
-                    print("  Detected DCP checkpoint; converting to pytorch_model.bin ...")
-                    try:
-                        dcp_to_torch_save(path, candidate)
-                        print(f"  ✓ Materialized Torch checkpoint at {candidate}")
-                        return candidate
-                    except Exception as exc:
-                        print(f"  ❌ Failed to convert DCP checkpoint: {exc}")
-            return path
-        
-        # First, load base model from pretrained weights
-        print("  Step 1: Loading base model from pretrained weights...")
-        model, model_config, _ = load_pretrained_model(config)
-        
-        # Save model state dict before loading checkpoint
-        model_state_dict_before = {k: v.clone().cpu() for k, v in model.state_dict().items()}
-        
-        # Then, load checkpoint state dict via the new helper
-        checkpoint_path = _ensure_torch_checkpoint(checkpoint_path)
-        
-        print("  Step 2: Loading checkpoint using checkpoint_utils.load_checkpoint...")
-        checkpoint_metadata = None
-        try:
-            checkpoint_metadata = load_checkpoint(
-                checkpoint_path=checkpoint_path,
-                model=model,
-                strict=True,
-            )
-        except FileNotFoundError:
-            print(f"  ❌ Checkpoint not found at {checkpoint_path}; continuing with pretrained weights.")
-        except Exception as exc:
-            print(f"  ❌ Failed to load checkpoint via new loader: {exc}")
-            raise
-        
-        if checkpoint_metadata is not None:
-            print(
-                "  ✓ Checkpoint metadata: "
-                f"epoch={checkpoint_metadata.get('epoch', '?')}, "
-                f"step={checkpoint_metadata.get('step', '?')}, "
-                f"stage={checkpoint_metadata.get('stage', '?')}"
-            )
-        
-        # Save model state dict after loading checkpoint (this IS the checkpoint state dict)
-        model_state_dict_after = {k: v.clone().cpu() for k, v in model.state_dict().items()}
-        
-        # Use model state dict after loading as the checkpoint state dict for comparison
-        # This ensures we're comparing what was actually loaded into the model
-        checkpoint_state_dict = model_state_dict_after
-        
-        # Print checkpoint state dict summary
-        print_state_dict_summary(checkpoint_state_dict, model_state_dict=model_state_dict_before)
-        
-        # Compare model parameters before and after loading checkpoint
-        compare_model_params_before_after(
-            model_state_dict_before=model_state_dict_before,
-            model_state_dict_after=model_state_dict_after,
-            checkpoint_state_dict=checkpoint_state_dict,
+
+def _load_model_and_checkpoint(config, checkpoint_path: str):
+    logger.info("Loading model from checkpoint: %s", checkpoint_path)
+    model, _, _ = load_pretrained_model(config)
+
+    model_state_dict_before = {k: v.clone().cpu() for k, v in model.state_dict().items()}
+
+    checkpoint_metadata = None
+    try:
+        checkpoint_metadata = load_checkpoint(
+            checkpoint_path=checkpoint_path,
+            model=model,
+            strict=True,
         )
-        
-    else:
-        print(f"Loading model from HuggingFace")
-        # Load pretrained model using model_utils
-        model, model_config, _ = load_pretrained_model(config)
+    except FileNotFoundError:
+        logger.warning("Checkpoint not found at %s; continuing with pretrained weights.", checkpoint_path)
+    except Exception as exc:
+        logger.error("Failed to load checkpoint via new loader: %s", exc)
+        raise
 
+    if checkpoint_metadata is not None:
+        logger.info(
+            "Checkpoint metadata: epoch=%s, step=%s, stage=%s",
+            checkpoint_metadata.get("epoch", "?"),
+            checkpoint_metadata.get("step", "?"),
+            checkpoint_metadata.get("stage", "?"),
+        )
+
+    model_state_dict_after = {k: v.clone().cpu() for k, v in model.state_dict().items()}
+    checkpoint_state_dict = model_state_dict_after
+
+    print_state_dict_summary(checkpoint_state_dict, model_state_dict=model_state_dict_before)
+    compare_model_params_before_after(
+        model_state_dict_before=model_state_dict_before,
+        model_state_dict_after=model_state_dict_after,
+        checkpoint_state_dict=checkpoint_state_dict,
+    )
+    return model
+
+
+def _create_evaluator(model, config):
     model = model.cuda()
     model.eval()
-
-    print("✓ Model loaded successfully")
-    
-    # Create processor and feature extractor
+    torch.compile(model)
+    logger.info("Model loaded successfully")
 
     processor = AutoProcessor.from_pretrained("facebook/seamless-m4t-v2-large")
     feature_extractor = SeamlessM4TFeatureExtractor(
@@ -595,23 +468,23 @@ def main():
         padding_value=0.0,
         stride=2,
     )
-    
-    # Create evaluator
-    evaluator = Evaluator(
+
+    return Evaluator(
         model=model,
         processor=processor,
         feature_extractor=feature_extractor,
         config=config,
         rank=0,
     )
-    
-    print(f"Running evaluation on: {args.test_csv}")
-    print(f"Beam size: {args.beam_size}")
+
+
+def _run_evaluation(evaluator, args):
+    logger.info("Running evaluation on: %s", args.test_csv)
+    logger.info("Beam size: %s", args.beam_size)
     if args.max_samples:
-        print(f"Max samples: {args.max_samples}")
-    
-    # Run evaluation
-    bleu_scores = evaluator.evaluate(
+        logger.info("Max samples: %s", args.max_samples)
+
+    return evaluator.evaluate(
         eval_dataset_path=args.test_csv,
         audio_col=args.audio_col,
         vie_col="Tiếng Việt",
@@ -622,89 +495,89 @@ def main():
         stage="test",
         global_step=0,
     )
-    
-    print("\n" + "="*70)
-    print("EVALUATION RESULTS (Average across all samples)")
-    print("="*70)
-    if args.max_samples:
-        print(f"Evaluated {args.max_samples} samples")
-    for metric, score in bleu_scores.items():
-        print(f"{metric.upper()}: {score*100:.2f}%")
-    print("="*70)
-    
-    # Save results to file
-    try:
-        import datetime
-        from pathlib import Path
-        
-        # Create output directory
-        output_dir = Path("output/evaluation_results")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Extract checkpoint name for filename
-        checkpoint_name = "pretrained"
-        if args.checkpoint:
-            checkpoint_name = os.path.basename(args.checkpoint.rstrip('/'))
-            if not checkpoint_name:
-                checkpoint_name = os.path.basename(os.path.dirname(args.checkpoint.rstrip('/')))
-        
-        # Extract test dataset name
-        test_dataset_name = os.path.splitext(os.path.basename(args.test_csv))[0]
-        
-        # Create timestamp
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        
-        # Save JSON results
-        results_json = {
-            "timestamp": timestamp,
-            "checkpoint": args.checkpoint if args.checkpoint else "pretrained",
-            "checkpoint_name": checkpoint_name,
-            "test_csv": args.test_csv,
-            "test_dataset_name": test_dataset_name,
-            "beam_size": args.beam_size,
-            "batch_size": args.batch_size,
-            "max_samples": args.max_samples,
-            "total_samples": args.max_samples if args.max_samples else "all",
-            "metrics": {metric: float(score) for metric, score in bleu_scores.items()},
-            "metrics_percent": {metric: float(score * 100) for metric, score in bleu_scores.items()}
-        }
-        
-        json_filename = output_dir / f"results_{checkpoint_name}_{test_dataset_name}_{timestamp}.json"
-        with open(json_filename, 'w', encoding='utf-8') as f:
-            json.dump(results_json, f, indent=2, ensure_ascii=False)
-        print(f"\n✓ Results saved to: {json_filename}")
-        
-        # Save CSV summary (append mode for easy comparison)
-        csv_filename = output_dir / "evaluation_summary.csv"
-        csv_exists = csv_filename.exists()
-        
-        with open(csv_filename, 'a', encoding='utf-8', newline='') as f:
-            writer = csv.writer(f)
-            if not csv_exists:
-                # Write header
-                header = ["timestamp", "checkpoint", "test_dataset", "beam_size", "batch_size", "max_samples"]
-                header.extend([f"{metric}_score" for metric in bleu_scores.keys()])
-                writer.writerow(header)
-            
-            # Write row
-            row = [
-                timestamp,
-                checkpoint_name,
-                test_dataset_name,
-                args.beam_size,
-                args.batch_size,
-                args.max_samples if args.max_samples else "all"
-            ]
-            row.extend([float(score) for score in bleu_scores.values()])
-            writer.writerow(row)
-        
-        print(f"✓ Summary appended to: {csv_filename}")
-        
-    except Exception as e:
-        print(f"⚠️  Warning: Failed to save results to file: {e}")
-        import traceback
-        traceback.print_exc()
 
+
+def _log_metrics(bleu_scores: dict, max_samples):
+    logger.info("%s", "\n" + "=" * 70)
+    logger.info("EVALUATION RESULTS (Average across all samples)")
+    logger.info("%s", "=" * 70)
+    if max_samples:
+        logger.info("Evaluated %s samples", max_samples)
+    for metric, score in bleu_scores.items():
+        logger.info("%s: %.2f%%", metric.upper(), score * 100)
+    logger.info("%s", "=" * 70)
+
+
+def _save_results(bleu_scores: dict, args):
+    output_dir = Path("output/evaluation_results")
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    checkpoint_name = "pretrained"
+    if args.checkpoint:
+        checkpoint_name = os.path.basename(args.checkpoint.rstrip("/"))
+        if not checkpoint_name:
+            checkpoint_name = os.path.basename(os.path.dirname(args.checkpoint.rstrip("/")))
+
+    if isinstance(args.test_csv, list):
+        test_dataset_name = f"combined_{len(args.test_csv)}files"
+    else:
+        test_dataset_name = os.path.splitext(os.path.basename(args.test_csv))[0]
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    results_json = {
+        "timestamp": timestamp,
+        "checkpoint": args.checkpoint if args.checkpoint else "pretrained",
+        "checkpoint_name": checkpoint_name,
+        "test_csv": args.test_csv,
+        "test_dataset_name": test_dataset_name,
+        "beam_size": args.beam_size,
+        "batch_size": args.batch_size,
+        "max_samples": args.max_samples,
+        "total_samples": args.max_samples if args.max_samples else "all",
+        "metrics": {metric: float(score) for metric, score in bleu_scores.items()},
+        "metrics_percent": {metric: float(score * 100) for metric, score in bleu_scores.items()},
+    }
+
+    json_filename = output_dir / f"results_{checkpoint_name}_{test_dataset_name}_{timestamp}.json"
+    with open(json_filename, "w", encoding="utf-8") as f:
+        json.dump(results_json, f, indent=2, ensure_ascii=False)
+    logger.info("Results saved to: %s", json_filename)
+
+    csv_filename = output_dir / "evaluation_summary.csv"
+    csv_exists = csv_filename.exists()
+
+    with open(csv_filename, "a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        if not csv_exists:
+            header = ["timestamp", "checkpoint", "test_dataset", "beam_size", "batch_size", "max_samples"]
+            header.extend([f"{metric}_score" for metric in bleu_scores.keys()])
+            writer.writerow(header)
+
+        row = [
+            timestamp,
+            checkpoint_name,
+            test_dataset_name,
+            args.beam_size,
+            args.batch_size,
+            args.max_samples if args.max_samples else "all",
+        ]
+        row.extend([float(score) for score in bleu_scores.values()])
+        writer.writerow(row)
+
+    logger.info("Summary appended to: %s", csv_filename)
+
+
+def main():
+    args = _parse_args()
+    _setup_logging(args.log_level)
+    args.test_csv = _normalize_test_csv_input(args.test_csv)
+    _validate_test_csv(args.test_csv)
+    config = _build_config()
+    model = _load_model_and_checkpoint(config, args.checkpoint)
+    evaluator = _create_evaluator(model, config)
+    bleu_scores = _run_evaluation(evaluator, args)
+    _log_metrics(bleu_scores, args.max_samples)
+    _save_results(bleu_scores, args)
 
 if __name__ == "__main__":
     main()
