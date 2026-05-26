@@ -1,0 +1,11 @@
+# Bahnar audio -> English text (BLEU vs column "Tiếng Anh")
+checkpoint:
+  - /home/uet/cuongdam/S2T/seamlessM4T_v2_muon_2/full_ft/checkpoint-4800
+test_csv:
+  - /home/uet/cuongdam/S2T/Bahnar_data/final_dataset/test_split_no_abbrev.csv
+audio_col: Audio_path
+target_lang: eng
+beam_size: 5
+max_samples: null
+batch_size: 1
+log_level: INFO

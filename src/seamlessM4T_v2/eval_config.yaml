@@ -1,0 +1,11 @@
+checkpoint:
+  - /home/uet/cuongdam/S2T/seamlessM4T_v2_muon_2/kd/checkpoint-5925
+  - /home/uet/cuongdam/S2T/seamlessM4T_v2_muon_2/kd/checkpoint-6000
+test_csv:
+  - /home/uet/cuongdam/S2T/Bahnar_data/final_dataset/test_split_no_abbrev_filtered.csv
+audio_col: Audio_path
+beam_size: 5
+max_samples: null
+batch_size: 1
+log_level: INFO
+lowercase: true
