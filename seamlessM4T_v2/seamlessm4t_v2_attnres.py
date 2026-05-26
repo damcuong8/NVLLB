@@ -540,7 +540,7 @@ class SeamlessM4Tv2ConformerEncoderLayer(GradientCheckpointingLayer):
 
             # block_size counts sub-ops; conformer has 4 per layer
             if self.layer_idx > 0 and self.layer_idx % (self.attn_res_block_size // 4) == 0:
-                blocks.append(partial_block)
+                blocks = blocks + [partial_block]
                 partial_block = None
 
             # 1. Feed-Forward 1 layer
@@ -1184,7 +1184,7 @@ class SeamlessM4Tv2EncoderLayer(GradientCheckpointingLayer):
 
             # block_size counts sub-ops; encoder layer has 2 (attn + MLP)
             if self.layer_idx > 0 and self.layer_idx % (self.attn_res_block_size // 2) == 0:
-                blocks.append(partial_block)
+                blocks = blocks + [partial_block]
                 partial_block = None
 
             attn_input = self.self_attn_layer_norm(h)
@@ -1328,7 +1328,7 @@ class SeamlessM4Tv2DecoderLayer(GradientCheckpointingLayer):
             # block_size counts sub-ops; decoder layer has 3 (self-attn + cross-attn + MLP)
             layers_per_block = max(1, self.attn_res_block_size // 3)
             if self.layer_idx > 0 and self.layer_idx % layers_per_block == 0:
-                blocks.append(partial_block)
+                blocks = blocks + [partial_block]
                 partial_block = None
 
             # Self Attention

@@ -262,7 +262,7 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         pad_token_id=0,
         bos_token_id=2,
         eos_token_id=3,
-        # speech_encoder
+        # speech_encoder 
         speech_encoder_layers=24,
         speech_encoder_attention_heads=16,  
         speech_encoder_intermediate_size=4096,

@@ -67,18 +67,25 @@ output/checkpoints/
 output/temp_checkpoint/
 output/training.log
 hf_models/
-seamlessM4T_v2/output/
-seamlessM4T_v2_muon/output/
-seamlessM4T_v2/output2/
-seamlessM4T_v2_muon/output2/
+src/seamlessM4T_v2/output/
+src/seamlessM4T_v2/checkpoints/
+src/seamlessM4T_v2_muon/output/
+src/seamlessM4T_v2_muon/checkpoints/
+src/seamlessM4T_v2/output2/
+src/seamlessM4T_v2_muon/output2/
 gemma4/hf_models/
 gemma4/output/
 gemma4/unsloth_compiled_cache/
 gemma4/wandb/
 
+seamlessM4T_v2_muon/
+seamlessM4T_v2/
+
 # ── Evaluation & prediction outputs ───────────────────────────
 output/evaluation_results/
 output/predictions/
+src/seamlessM4T_v2_muon_2/output/
+src/seamlessM4T_v2_muon_2/checkpoints/
 
 # ── Data augmentation assets ───────────────────────────────────
 data_aug/musan/
@@ -88,7 +95,6 @@ data_aug/rir_noises/
 wandb/
 
 # ── W2V / LLaMA model artifacts ────────────────────────────────
-w2v_llama/
 w2v_llama_custom/eval_results/
 w2v_llama_custom/eval_metrics/
 

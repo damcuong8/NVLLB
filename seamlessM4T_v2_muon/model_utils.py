@@ -4,7 +4,6 @@ Handles model creation, FSDP wrapping, and distributed setup
 """
 
 import os
-import sys
 import logging
 import importlib
 from functools import partial
@@ -27,11 +26,6 @@ logger = logging.getLogger(__name__)
 
 def _load_model_classes(module_name: str):
     """Load model classes from a configurable Python module path."""
-    # Ensure local model files are importable even when launch cwd is elsewhere.
-    local_module_dir = os.path.dirname(os.path.abspath(__file__))
-    if local_module_dir not in sys.path:
-        sys.path.insert(0, local_module_dir)
-
     try:
         model_module = importlib.import_module(module_name)
     except ImportError as exc:
@@ -93,7 +87,6 @@ def load_pretrained_model(config: TrainingConfig):
     
     # Create model config
     model_config = SeamlessM4Tv2Config()
-    model_config.attn_res_mix_gate_logit_init = float(config.attn_res_mix_gate_logit_init)
     
     # DEBUG: Print config values to verify custom modifications
     logger.info("="*80)
@@ -142,7 +135,6 @@ def load_pretrained_model(config: TrainingConfig):
         local_files_only=local_files_only,
         force_download=force_download,
     )
-    
     # DEBUG: Verify config values in loaded model
     logger.info("="*80)
     logger.info("🔍 DEBUG: Model Config Values (from loaded model.config)")
@@ -168,9 +160,10 @@ def load_pretrained_model(config: TrainingConfig):
 
     teacher_model = None
     if config.use_kd:
+        from seamlessm4t_v2 import SeamlessM4Tv2ForTextToText
         logger.info("Loading teacher model!")
         hf_token = os.getenv("HF_TOKEN") or None
-        teacher_model = model_t2t_cls.from_pretrained(
+        teacher_model = SeamlessM4Tv2ForTextToText.from_pretrained(
             pretrained_source,
             config=model_config,
             cache_dir=hf_cache_dir,

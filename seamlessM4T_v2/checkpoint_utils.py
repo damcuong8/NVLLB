@@ -4,6 +4,7 @@ Checkpoint management utilities for SeamlessM4T v2 training
 
 import copy
 import io
+import json
 import logging
 import os
 import shutil
@@ -432,13 +433,16 @@ def _save_single_gpu_checkpoint(
     stage: Optional[str],
     scaler,
     config: TrainingConfig,
-    dataloader=None,
+    dataloader: Optional[StatefulDataLoader] = None,
 ) -> None:
     """Write a single-file PyTorch checkpoint (non-distributed path)."""
     checkpoint_step = global_step if global_step is not None else step
     base_dir = getattr(config, "checkpoint_dir", None) or os.path.join(
         config.output_dir, "checkpoints"
     )
+    if getattr(config, "save_total_limit", None) is not None:
+        # Free one slot before writing the next checkpoint to reduce disk pressure.
+        _cleanup_old_checkpoints(config, base_dir, keep_latest_n=max(config.save_total_limit - 1, 1))
     checkpoint_dir = os.path.join(base_dir, f"checkpoint-{checkpoint_step}")
     os.makedirs(checkpoint_dir, exist_ok=True)
     checkpoint_file = os.path.join(checkpoint_dir, "pytorch_model.bin")
@@ -462,13 +466,10 @@ def _save_single_gpu_checkpoint(
         "epoch": epoch,
         "step": step,
         "global_step": global_step if global_step is not None else step,
+        "dataloader": _capture_dataloader_state(dataloader),
     }
     if stage is not None:
         checkpoint["stage"] = stage
-
-    dl_state = _capture_dataloader_state(dataloader)
-    if dl_state is not None:
-        checkpoint["dataloader"] = dl_state
 
     logger.info(f"Saving checkpoint to {checkpoint_file} (single GPU)")
     torch.save(checkpoint, checkpoint_file)
@@ -519,6 +520,122 @@ def _save_distributed_checkpoint_with_retry(
     raise RuntimeError("Failed to save checkpoint after all retry attempts")
 
 
+def _extract_metric_value(metrics: Optional[dict], metric_name: str) -> Optional[float]:
+    """Extract metric value from possibly nested metrics dict."""
+    if not metrics:
+        return None
+    aliases = {
+        "chrf++": "chrf_plus",
+        "chrff++": "chrf_plus",
+        "chrf_plus": "chrf_plus",
+        "bleu": "bleu",
+    }
+    lookup_name = aliases.get(metric_name.lower(), metric_name)
+    value = metrics.get(lookup_name)
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, Mapping):
+        for nested_val in value.values():
+            if isinstance(nested_val, (int, float)):
+                return float(nested_val)
+    return None
+
+
+def _update_best_checkpoints(
+    *,
+    config: TrainingConfig,
+    base_dir: str,
+    checkpoint_dir: str,
+    checkpoint_step: int,
+    stage: Optional[str],
+    eval_metrics: Optional[dict],
+    is_rank0: bool,
+) -> None:
+    """Track and save one global best checkpoint using weighted raw metric score."""
+    if not is_rank0 or not getattr(config, "save_best_checkpoints", False) or not eval_metrics:
+        return
+
+    metrics_to_track = getattr(config, "best_checkpoint_metrics", None) or ["bleu", "chrf_plus"]
+    state_file = os.path.join(base_dir, "best_checkpoints.json")
+    try:
+        with open(state_file, "r", encoding="utf-8") as f:
+            best_state = json.load(f)
+    except Exception:
+        best_state = {}
+    current_metrics: dict[str, float] = {}
+
+    for metric_name in metrics_to_track:
+        score = _extract_metric_value(eval_metrics, metric_name)
+        if score is None:
+            continue
+        current_metrics[metric_name] = score
+
+    if not current_metrics:
+        return
+
+    weights_cfg = getattr(config, "best_checkpoint_weights", None) or {}
+    sum_weights = 0.0
+    weighted_score = 0.0
+    weighted_breakdown: dict[str, dict] = {}
+
+    for metric_name, raw_score in current_metrics.items():
+        weight = float(weights_cfg.get(metric_name, 1.0))
+        if weight <= 0:
+            continue
+        weighted_score += raw_score * weight
+        sum_weights += weight
+        weighted_breakdown[metric_name] = {
+            "raw": raw_score,
+            "weight": weight,
+            "contribution": raw_score * weight,
+        }
+
+    if sum_weights <= 0:
+        return
+    current_composite_score = weighted_score / sum_weights
+
+    best_single = best_state.get("best_single", {})
+    prev_composite_score = float(best_single.get("composite_score", float("-inf")))
+    is_new_best = current_composite_score > prev_composite_score
+
+    if is_new_best:
+        best_dir = os.path.join(base_dir, "best")
+        try:
+            if os.path.exists(best_dir):
+                shutil.rmtree(best_dir, ignore_errors=True)
+            shutil.copytree(checkpoint_dir, best_dir)
+            best_state["best_single"] = {
+                "composite_score": current_composite_score,
+                "metrics": current_metrics,
+                "weighted_metrics": weighted_breakdown,
+                "step": checkpoint_step,
+                "stage": stage,
+                "path": best_dir,
+            }
+            logger.info(
+                "New global best checkpoint: composite=%.6f (prev=%.6f), step=%s, metrics=%s",
+                current_composite_score,
+                prev_composite_score,
+                checkpoint_step,
+                current_metrics,
+            )
+        except Exception as exc:
+            logger.warning(f"Failed to update global best checkpoint: {exc}")
+
+    best_state["last_eval"] = {
+        "step": checkpoint_step,
+        "stage": stage,
+        "metrics": current_metrics,
+        "composite_score": current_composite_score,
+        "weighted_metrics": weighted_breakdown,
+    }
+    try:
+        with open(state_file, "w", encoding="utf-8") as f:
+            json.dump(best_state, f, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        logger.warning(f"Failed to persist best checkpoint state: {exc}")
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -536,6 +653,7 @@ def save_checkpoint(
     stage: Optional[str] = None,
     dataloader=None,
     global_step: Optional[int] = None,
+    eval_metrics: Optional[dict] = None,
 ) -> None:
     """
     Save a training checkpoint.
@@ -554,6 +672,20 @@ def save_checkpoint(
             epoch=epoch, step=step, global_step=global_step,
             stage=stage, scaler=scaler, config=config, dataloader=dataloader,
         )
+        checkpoint_step = global_step if global_step is not None else step
+        base_dir = getattr(config, "checkpoint_dir", None) or os.path.join(
+            config.output_dir, "checkpoints"
+        )
+        checkpoint_dir = os.path.join(base_dir, f"checkpoint-{checkpoint_step}")
+        _update_best_checkpoints(
+            config=config,
+            base_dir=base_dir,
+            checkpoint_dir=checkpoint_dir,
+            checkpoint_step=checkpoint_step,
+            stage=stage,
+            eval_metrics=eval_metrics,
+            is_rank0=True,
+        )
         return
 
     is_rank0 = rank == 0
@@ -563,6 +695,9 @@ def save_checkpoint(
     )
     checkpoint_dir = os.path.join(base_dir, f"checkpoint-{checkpoint_step}")
     save_optimizer_state = getattr(config, "save_optimizer_state", True)
+    if getattr(config, "save_total_limit", None) is not None:
+        # Free one slot before writing the next checkpoint to reduce disk pressure.
+        _cleanup_old_checkpoints(config, base_dir, keep_latest_n=max(config.save_total_limit - 1, 1))
 
     # Disk space check
     stat = shutil.disk_usage(base_dir if os.path.exists(base_dir) else config.output_dir)
@@ -602,6 +737,16 @@ def save_checkpoint(
 
     _save_distributed_checkpoint_with_retry(
         state_to_save, checkpoint_dir, is_rank0=is_rank0
+    )
+
+    _update_best_checkpoints(
+        config=config,
+        base_dir=base_dir,
+        checkpoint_dir=checkpoint_dir,
+        checkpoint_step=checkpoint_step,
+        stage=stage,
+        eval_metrics=eval_metrics,
+        is_rank0=is_rank0,
     )
 
     if not is_rank0:
@@ -692,6 +837,7 @@ def resume_training_state(
 
     logger.info(f"Loading training state from: {checkpoint_dir}")
     dcp.load({"app": app_state}, checkpoint_id=checkpoint_dir)
+    _sanitize_optimizer_param_groups(optimizer)
 
     if dataloader is not None and app_state.dataloader_state is not None:
         if hasattr(dataloader, "load_state_dict"):
@@ -777,9 +923,69 @@ def _normalise_checkpoint_format(checkpoint: dict) -> dict:
         new["scaler"] = app["scaler"]
     new["epoch"] = meta.get("epoch", 0)
     new["step"] = meta.get("step", 0)
+    new["global_step"] = meta.get("global_step", meta.get("step", 0))
     new["stage"] = meta.get("stage", None)
-    logger.info(f"Converted: epoch={new['epoch']}, step={new['step']}, stage={new['stage']}")
+    logger.info(
+        f"Converted: epoch={new['epoch']}, step={new['step']}, "
+        f"global_step={new['global_step']}, stage={new['stage']}"
+    )
     return new
+
+
+def _sanitize_optimizer_param_groups(optimizer) -> None:
+    """Remove non-tensor entries from optimizer.param_groups[*]['params'] with warnings."""
+    if optimizer is None or not hasattr(optimizer, "param_groups"):
+        return
+
+    dirty_group_count = 0
+    removed_total = 0
+    for group_idx, group in enumerate(optimizer.param_groups):
+        raw_params = group.get("params", [])
+        cleaned_params = []
+        removed_items = []
+
+        for param_idx, param in enumerate(raw_params):
+            if isinstance(param, torch.Tensor):
+                cleaned_params.append(param)
+            else:
+                removed_items.append((param_idx, type(param).__name__))
+
+        if not removed_items:
+            continue
+
+        group["params"] = cleaned_params
+        dirty_group_count += 1
+        removed_total += len(removed_items)
+
+        group_name = group.get("name", f"group_{group_idx}")
+        group_kind = group.get("kind", "unknown")
+        removed_preview = ", ".join(
+            f"idx={idx}:type={type_name}" for idx, type_name in removed_items[:5]
+        )
+        if len(removed_items) > 5:
+            removed_preview += f", ...(+{len(removed_items) - 5} more)"
+
+        logger.warning(
+            "Sanitized optimizer param group idx=%d name=%s kind=%s: removed %d invalid params [%s].",
+            group_idx,
+            group_name,
+            group_kind,
+            len(removed_items),
+            removed_preview,
+        )
+        if not cleaned_params:
+            logger.warning(
+                "Optimizer param group idx=%d name=%s became empty after sanitization.",
+                group_idx,
+                group_name,
+            )
+
+    if dirty_group_count > 0:
+        logger.warning(
+            "Optimizer param group sanitization finished: %d dirty groups, %d invalid entries removed.",
+            dirty_group_count,
+            removed_total,
+        )
 
 
 def _load_model_state(model, checkpoint: dict, *, strict: bool) -> None:
@@ -789,13 +995,40 @@ def _load_model_state(model, checkpoint: dict, *, strict: bool) -> None:
         logger.warning(f"Checkpoint missing 'model' key. Top-level keys: {keys}")
         raise ValueError("Unrecognised checkpoint format: missing 'model' key")
 
+    model_keys = set(model.state_dict().keys())
+    checkpoint_model_state = checkpoint["model"]
+    model_has_orig_mod = any(k.startswith("_orig_mod.") for k in model_keys)
+    checkpoint_has_orig_mod = any(k.startswith("_orig_mod.") for k in checkpoint_model_state.keys())
+
+    # Handle torch.compile key namespace mismatch.
+    if model_has_orig_mod and not checkpoint_has_orig_mod:
+        checkpoint_model_state = {f"_orig_mod.{k}": v for k, v in checkpoint_model_state.items()}
+        logger.info("Adjusted checkpoint keys by adding '_orig_mod.' prefix")
+    elif checkpoint_has_orig_mod and not model_has_orig_mod:
+        checkpoint_model_state = {
+            (k[len("_orig_mod."):] if k.startswith("_orig_mod.") else k): v
+            for k, v in checkpoint_model_state.items()
+        }
+        logger.info("Adjusted checkpoint keys by stripping '_orig_mod.' prefix")
+
+    checkpoint_keys = set(checkpoint_model_state.keys())
+    matched_keys = model_keys & checkpoint_keys
+    if model_keys:
+        match_ratio = (len(matched_keys) / len(model_keys)) * 100.0
+        logger.info(
+            "Checkpoint/model key overlap: %d/%d (%.2f%%)",
+            len(matched_keys),
+            len(model_keys),
+            match_ratio,
+        )
+
     try:
-        missing_keys, unexpected_keys = model.load_state_dict(checkpoint["model"], strict=strict)
+        missing_keys, unexpected_keys = model.load_state_dict(checkpoint_model_state, strict=strict)
     except RuntimeError as exc:
         if ("Missing key(s)" in str(exc) or "Unexpected key(s)" in str(exc)) and strict:
             logger.error(f"State dict mismatch: {exc}")
             logger.info("Retrying with strict=False…")
-            missing_keys, unexpected_keys = model.load_state_dict(checkpoint["model"], strict=False)
+            missing_keys, unexpected_keys = model.load_state_dict(checkpoint_model_state, strict=False)
             logger.warning("Loaded with strict=False")
         else:
             raise
@@ -826,12 +1059,25 @@ def _load_model_state(model, checkpoint: dict, *, strict: bool) -> None:
 def _load_optimizer_state(optimizer, scheduler, scaler, checkpoint: dict) -> None:
     """Restore optimizer, scheduler and scaler states from *checkpoint*."""
     if optimizer is not None and "optimizer" in checkpoint:
-        optimizer.load_state_dict(checkpoint["optimizer"])
-        logger.info("✓ Optimizer state dict loaded")
+        try:
+            optimizer.load_state_dict(checkpoint["optimizer"])
+            logger.info("✓ Optimizer state dict loaded")
+            _sanitize_optimizer_param_groups(optimizer)
+        except ValueError as exc:
+            # Common when optimizer param groups changed between runs.
+            logger.warning(
+                "Skipping optimizer state restore due to incompatible parameter groups: %s",
+                exc,
+            )
+        except Exception as exc:
+            logger.warning("Skipping optimizer state restore due to error: %s", exc)
 
     if scheduler is not None and "scheduler" in checkpoint:
-        scheduler.load_state_dict(checkpoint["scheduler"])
-        logger.info("✓ Scheduler state dict loaded")
+        try:
+            scheduler.load_state_dict(checkpoint["scheduler"])
+            logger.info("✓ Scheduler state dict loaded")
+        except Exception as exc:
+            logger.warning("Skipping scheduler state restore due to error: %s", exc)
 
     if scaler is not None and "scaler" in checkpoint:
         try:
@@ -859,7 +1105,7 @@ def load_checkpoint(
     Format is auto-detected unless *use_dcp* is specified explicitly.
 
     Returns:
-        Metadata dict (``epoch``, ``step``, ``global_step``, ``stage``, optional ``scaler``).
+        Metadata dict (``epoch``, ``step``, ``stage``, …).
     """
     abs_path = os.path.abspath(checkpoint_path)
     checkpoint_file = (
@@ -913,27 +1159,22 @@ def load_checkpoint(
 
     _load_model_state(model, checkpoint, strict=strict)
     _load_optimizer_state(optimizer, scheduler, scaler, checkpoint)
-
-    step_val = checkpoint.get("step", 0)
-    metadata = {
-        "epoch": checkpoint.get("epoch", 0),
-        "step": step_val,
-        "global_step": checkpoint.get("global_step", step_val),
-        "stage": checkpoint.get("stage", None),
-    }
-    if "scaler" in checkpoint and checkpoint["scaler"] is not None:
-        metadata["scaler"] = checkpoint["scaler"]
-
-    if dataloader is not None and checkpoint.get("dataloader") is not None:
+    if dataloader is not None and "dataloader" in checkpoint and checkpoint["dataloader"] is not None:
         if hasattr(dataloader, "load_state_dict"):
             try:
                 dataloader.load_state_dict(checkpoint["dataloader"])
-                logger.info("✓ Restored dataloader state from single-file checkpoint")
+                logger.info("✓ Restored dataloader state")
             except Exception as exc:
-                logger.warning(f"Failed to load dataloader state from checkpoint: {exc}")
+                logger.warning(f"Failed to load dataloader state_dict: {exc}")
         else:
             logger.warning("Dataloader does not implement load_state_dict; skipping")
 
+    metadata = {
+        "epoch": checkpoint.get("epoch", 0),
+        "step": checkpoint.get("step", 0),
+        "global_step": checkpoint.get("global_step", checkpoint.get("step", 0)),
+        "stage": checkpoint.get("stage", None),
+    }
     logger.info(
         f"Loaded checkpoint: epoch={metadata['epoch']}, "
         f"step={metadata['step']}, global_step={metadata['global_step']}, stage={metadata['stage']}"

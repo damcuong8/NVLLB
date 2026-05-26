@@ -6,15 +6,16 @@ Fixed for FSDP/Distributed training to prevent deadlock.
 
 import os
 import sys
+import json
 import logging
 import copy
 import traceback
+from datetime import datetime
 from typing import Dict, List, Optional, Union
 from tqdm import tqdm
 from contextlib import nullcontext
 
 import torch
-import pandas as pd
 from torch.utils.data import DataLoader
 import torch.distributed as dist
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
@@ -71,7 +72,7 @@ class Evaluator:
 
     def evaluate(
         self,
-        eval_dataset_path: Union[str, List[str]],
+        eval_dataset_path: Union[str, List[str], List[List[str]]],
         audio_col: str = "source",
         vie_col: str = "Tiếng Việt",
         eng_col: str = "Tiếng Anh",
@@ -80,11 +81,39 @@ class Evaluator:
         max_samples: Optional[int] = None,
         stage: str = "",
         global_step: int = 0,
-    ) -> Dict[str, float]:
+    ) -> Dict[str, Union[float, Dict[str, float]]]:
         """
         Run evaluation on a dataset.
         Handles FSDP logic correctly to avoid deadlocks.
         """
+        # Handle grouped evaluation: each inner list is evaluated independently.
+        if isinstance(eval_dataset_path, list) and eval_dataset_path:
+            is_nested = all(isinstance(item, list) for item in eval_dataset_path)
+            is_flat = all(isinstance(item, str) for item in eval_dataset_path)
+            if is_nested:
+                grouped_metrics: Dict[str, Dict[str, float]] = {}
+                for group_idx, dataset_group in enumerate(eval_dataset_path):
+                    group_key = f"group_{group_idx}"
+                    group_stage = f"{stage}_{group_key}" if stage else group_key
+                    if self.rank == 0:
+                        print(f"\nRunning grouped evaluation for {group_key}: {dataset_group}")
+                    grouped_metrics[group_key] = self.evaluate(
+                        eval_dataset_path=dataset_group,
+                        audio_col=audio_col,
+                        vie_col=vie_col,
+                        eng_col=eng_col,
+                        batch_size=batch_size,
+                        beam_size=beam_size,
+                        max_samples=max_samples,
+                        stage=group_stage,
+                        global_step=global_step,
+                    )
+                return grouped_metrics
+            if not is_flat:
+                raise ValueError(
+                    "eval_dataset_path must be str, List[str], or List[List[str]] without mixed element types."
+                )
+
         # 1. Log start
         if self.rank == 0:
             print(f"\n{'='*70}")
@@ -226,7 +255,14 @@ class Evaluator:
             # Calculate and Save
             metrics = self._calculate_metrics(predictions, references)
             self._log_evaluation_results(metrics, stage, global_step)
-            self._save_predictions(predictions, references, eval_dataset_path, stage, global_step)
+            self._save_predictions(
+                predictions,
+                references,
+                eval_dataset_path,
+                stage,
+                global_step,
+                metrics=metrics,
+            )
         
         # Sync return
         if dist.is_available() and dist.is_initialized():
@@ -264,30 +300,43 @@ class Evaluator:
             print(f"{metric.upper()}: {score*100:.2f}")
         print(f"{'='*70}\n")
 
-    def _save_predictions(self, predictions: List[str], references: List[str], dataset_path: Union[str, List[str]], stage: str, step: int):
-        """Save predictions to CSV."""
+    def _save_predictions(
+        self,
+        predictions: List[str],
+        references: List[str],
+        dataset_path: Union[str, List[str]],
+        stage: str,
+        step: int,
+        metrics: Optional[Dict[str, float]] = None,
+    ):
+        """Save detailed predictions to JSON."""
         output_dir = os.path.join(self.config.output_dir, "predictions")
         os.makedirs(output_dir, exist_ok=True)
 
-        if isinstance(dataset_path, list):
-            if len(dataset_path) == 1:
-                dataset_tag = os.path.splitext(os.path.basename(dataset_path[0]))[0]
-            else:
-                dataset_tag = f"combined_{len(dataset_path)}files"
-        else:
-            dataset_tag = os.path.splitext(os.path.basename(dataset_path))[0]
         stage_tag = str(stage)
         step_suffix = f"_step{step}"
         if stage_tag.endswith(step_suffix):
             stage_tag = stage_tag[:-len(step_suffix)]
 
-        output_file = os.path.join(
-            output_dir, f"preds_{dataset_tag}_stage{stage_tag}_step{step}.csv"
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_json_file = os.path.join(
+            output_dir, f"stage{stage_tag}_step{step}_{timestamp}.json"
         )
+
+        results = [
+            {"reference": reference, "prediction": prediction}
+            for reference, prediction in zip(references, predictions)
+        ]
         
-        df = pd.DataFrame({
-            "reference": references,
-            "prediction": predictions,
-        })
-        df.to_csv(output_file, index=False, encoding='utf-8')
-        print(f"Predictions saved to: {output_file}")
+        detailed_results = {
+            "dataset_path": dataset_path,
+            "stage": stage,
+            "step": step,
+            "metrics": metrics or {},
+            "num_sentences": len(results),
+            "results": results,
+        }
+        with open(output_json_file, "w", encoding="utf-8") as f:
+            json.dump(detailed_results, f, ensure_ascii=False, indent=2)
+
+        print(f"Detailed predictions saved to: {output_json_file}")

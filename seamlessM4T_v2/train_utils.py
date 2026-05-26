@@ -8,7 +8,7 @@ import logging
 import random
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Callable, Tuple
+from typing import Dict, List, Optional, Any, Callable, Tuple, Union
 
 import numpy as np
 import torch
@@ -83,6 +83,8 @@ def set_seed(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
     logger.info(f"Random seed set to {seed}")
 
 
@@ -180,75 +182,6 @@ def log_gpu_memory(prefix: str = ""):
         )
 
 
-def log_batch_masks(batch: Dict[str, Any], stage: str, step_in_stage: int, rank: int, config: Any) -> None:
-    """Log attention masks and token IDs for debugging."""
-    if rank != 0:
-        return
-
-    debug_examples = max(1, int(getattr(config, "debug_mask_max_examples", 1)))
-    debug_tokens = max(1, int(getattr(config, "debug_mask_max_tokens", 32)))
-
-    mask_tensors = {
-        "audio_attention_mask": batch.get("audio_attention_mask"),
-        "text_pivot_attention_mask": batch.get("text_pivot_attention_mask"),
-    }
-
-    labels = batch.get("labels")
-    if labels is not None:
-        mask_tensors["labels_valid_mask"] = (labels != -100).int()
-
-    for name, tensor in mask_tensors.items():
-        if tensor is None:
-            logger.info(f"[MASK][Stage {stage}][Step {step_in_stage}] {name}: <missing>")
-            continue
-
-        tensor_cpu = tensor.detach().to("cpu")
-        tensor_float = tensor_cpu.float()
-        mean_val = tensor_float.mean().item()
-        sum_val = tensor_float.sum().item()
-        logger.info(
-            f"[MASK][Stage {stage}][Step {step_in_stage}] {name}: "
-            f"shape={tuple(tensor_cpu.shape)}, dtype={tensor_cpu.dtype}, "
-            f"mean={mean_val:.4f}, sum={sum_val:.0f}"
-        )
-
-        preview = tensor_cpu
-        if preview.ndim == 1:
-            preview = preview[:debug_tokens]
-        elif preview.ndim >= 2:
-            preview = preview[:debug_examples, :debug_tokens]
-        logger.info(
-            f"[MASK][Stage {stage}][Step {step_in_stage}] {name} preview "
-            f"(first {debug_examples} samples, {debug_tokens} positions):\n{preview}"
-        )
-
-    token_tensors = {
-        "text_input_pivot_ids": batch.get("text_input_pivot_ids"),
-        "labels_input_ids": batch.get("labels_input_ids"),
-        "labels": batch.get("labels"),
-    }
-
-    for name, tensor in token_tensors.items():
-        if tensor is None:
-            continue
-
-        tensor_cpu = tensor.detach().to("cpu")
-        preview = tensor_cpu
-        if preview.ndim == 1:
-            preview = preview[:debug_tokens]
-        elif preview.ndim >= 2:
-            preview = preview[:debug_examples, :debug_tokens]
-
-        logger.info(
-            f"[TOKENS][Stage {stage}][Step {step_in_stage}] {name}: shape={tuple(tensor_cpu.shape)}, "
-            f"dtype={tensor_cpu.dtype}"
-        )
-        logger.info(
-            f"[TOKENS][Stage {stage}][Step {step_in_stage}] {name} preview "
-            f"(first {debug_examples} samples, {debug_tokens} positions):\n{preview}"
-        )
-
-
 def log_sample_predictions(
     batch: Dict[str, Any], audio_logits: torch.Tensor, step_in_stage: int, processor: Any
 ) -> None:
@@ -286,27 +219,6 @@ def log_sample_predictions(
         logger.info(f"[Step {step_in_stage}] Reference text: {reference_text}")
         logger.info(f"[Step {step_in_stage}] Predicted tokens: {predicted_token_ids}")
         logger.info(f"[Step {step_in_stage}] Predicted text: {predicted_text}")
-
-        logits_cpu = audio_logits.detach().to("cpu")
-        probs = torch.softmax(logits_cpu[sample_idx], dim=-1)
-
-        valid_positions = torch.where(valid_mask)[0]
-        num_tokens_to_show = min(3, len(valid_positions))
-        for token_pos_idx in range(num_tokens_to_show):
-            pos = valid_positions[token_pos_idx].item()
-            token_probs = probs[pos]
-            top_k = min(100, token_probs.size(0))
-            top_probs, top_indices = torch.topk(token_probs, k=top_k)
-
-            logger.info(
-                f"[Step {step_in_stage}] Token position {pos} "
-                f"(token {token_pos_idx + 1}/3) - Top {top_k} vocab:"
-            )
-            for rank_idx in range(top_k):
-                vocab_id = top_indices[rank_idx].item()
-                prob = top_probs[rank_idx].item()
-                vocab_text = tokenizer.decode([vocab_id], skip_special_tokens=False)
-                logger.info(f"    {rank_idx + 1:>3}. id={vocab_id:<6} p={prob:.6f} text={repr(vocab_text)}")
 
     except Exception as debug_error:
         logger.warning(f"Failed to log reference/predicted tokens: {debug_error}")
@@ -350,6 +262,12 @@ def log_training_metrics(
             "train/step_in_stage": step_in_stage,
             "train/global_step": global_step,
         }
+        # Pass through optional dynamic KD stats from trainer (already named as kd/*).
+        dynamic_kd_stats = metrics.get("dynamic_kd_stats", {})
+        if isinstance(dynamic_kd_stats, dict):
+            for key, value in dynamic_kd_stats.items():
+                if isinstance(value, (int, float)):
+                    log_dict[key] = float(value)
         if current_lr is not None:
             log_dict["train/learning_rate"] = current_lr
         wandb.log(log_dict, step=global_step)
@@ -386,6 +304,9 @@ def build_periodic_train_metrics(
         "steps_per_sec": steps_per_sec,
         "eta_str": eta_str,
     }
+    dynamic_kd_stats = loss_dict.get("dynamic_kd_stats", {})
+    if isinstance(dynamic_kd_stats, dict):
+        avg_metrics["dynamic_kd_stats"] = dynamic_kd_stats
     return avg_metrics, current_time
 
 
@@ -485,7 +406,7 @@ def log_model_info_before_checkpoint(model: torch.nn.Module, stage: str, step_in
 
 
 def log_eval_metrics(
-    metrics: Dict[str, float],
+    metrics: Dict[str, Union[float, Dict[str, float]]],
     dataset_tag: str,
     stage: str,
     global_step: int,
@@ -499,23 +420,29 @@ def log_eval_metrics(
 
     eval_log_dict = {}
     for metric_name, metric_value in metrics.items():
-        wandb_key = f"eval/{dataset_tag}/{metric_name.replace('-', '_')}"
-        eval_log_dict[wandb_key] = float(metric_value)
+        if isinstance(metric_value, dict):
+            group_tag = metric_name
+            for sub_metric_name, sub_metric_value in metric_value.items():
+                wandb_key = f"eval/{dataset_tag}/{group_tag}/{sub_metric_name.replace('-', '_')}"
+                eval_log_dict[wandb_key] = float(sub_metric_value)
+        else:
+            wandb_key = f"eval/{dataset_tag}/{metric_name.replace('-', '_')}"
+            eval_log_dict[wandb_key] = float(metric_value)
     eval_log_dict["eval/stage"] = stage
     eval_log_dict["eval/global_step"] = global_step
     wandb.log(eval_log_dict, step=global_step)
 
 
 def run_periodic_evaluation_with_logging(
-    run_evaluation_fn: Callable[..., Dict[str, float]],
+    run_evaluation_fn: Callable[..., Dict[str, Union[float, Dict[str, float]]]],
     config: Any,
     stage: str,
     global_step: int,
     rank: int,
-) -> None:
+) -> Dict[str, float]:
     """Run periodic evaluation over configured dataset paths and log metrics."""
     if rank != 0:
-        return
+        return {}
 
     logger.info(f"\n{'='*70}")
     logger.info(f"Periodic evaluation at global step {global_step}")
@@ -524,7 +451,7 @@ def run_periodic_evaluation_with_logging(
     eval_paths = getattr(config, "eval_dataset_paths", None) or []
     if not eval_paths:
         logger.warning("No eval_dataset_paths configured, skipping periodic evaluation")
-        return
+        return {}
 
     combine_paths = getattr(config, "eval_combine_paths", True)
     eval_stage = f"{stage}_step{global_step}"
@@ -546,8 +473,9 @@ def run_periodic_evaluation_with_logging(
             global_step=global_step,
             use_wandb=getattr(config, "use_wandb", False),
         )
-        return
+        return {k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))}
 
+    aggregated: Dict[str, list[float]] = {}
     for eval_path in eval_paths:
         metrics = run_evaluation_fn(
             eval_dataset_path=eval_path,
@@ -555,7 +483,10 @@ def run_periodic_evaluation_with_logging(
             max_samples=max_samples,
             stage=eval_stage,
         )
-        dataset_tag = os.path.splitext(os.path.basename(eval_path))[0]
+        if isinstance(eval_path, list):
+            dataset_tag = f"grouped_{len(eval_path)}files"
+        else:
+            dataset_tag = os.path.splitext(os.path.basename(eval_path))[0]
         log_eval_metrics(
             metrics=metrics,
             dataset_tag=dataset_tag,
@@ -563,6 +494,13 @@ def run_periodic_evaluation_with_logging(
             global_step=global_step,
             use_wandb=getattr(config, "use_wandb", False),
         )
+        for k, v in metrics.items():
+            if isinstance(v, (int, float)):
+                aggregated.setdefault(k, []).append(float(v))
+
+    if not aggregated:
+        return {}
+    return {k: sum(vals) / len(vals) for k, vals in aggregated.items()}
 
 class AverageMeter:
     """Computes and stores the average and current value"""
@@ -896,4 +834,3 @@ if __name__ == "__main__":
     log_system_info()
     
     print("\n✅ All utility functions working!")
-

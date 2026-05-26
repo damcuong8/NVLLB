@@ -16,8 +16,18 @@ from configs import TrainingConfig
 logger = logging.getLogger(__name__)
 
 
+def _get_scope_weight_decay(config: TrainingConfig, scope: str) -> float:
+    """Get weight decay value for a parameter scope."""
+    if scope == "speech_encoder":
+        return config.weight_decay_speech_encoder
+    if scope == "text_decoder":
+        return config.weight_decay_text_decoder
+    raise ValueError(f"Unsupported scope for weight decay: {scope}")
+
+
 # ---------------------------------------------------------------------------
 # Optimizer (MuonAdamW, single GPU only)
+# Adapted and modified from: https://github.com/karpathy/autoresearch/blob/master/train.py
 # ---------------------------------------------------------------------------
 
 polar_express_coeffs = [
@@ -28,18 +38,27 @@ polar_express_coeffs = [
     (2.3465413258596377, -1.7097828382687081, 0.42323551169305323),
 ]
 
-@torch.compile(dynamic=False, fullgraph=True)
+# NOTE:
+# Stage B/C progressively unfreezes decoder params, which introduces many more
+# tensor shapes at optimizer step time. fullgraph=True + dynamic=False causes
+# frequent recompiles and can hit Dynamo's recompile_limit.
+
+@torch.compile(dynamic=True, fullgraph=False)
 def adamw_step_fused(p, grad, exp_avg, exp_avg_sq, step_t, lr_t, beta1_t, beta2_t, eps_t, wd_t):
-    p.mul_(1 - lr_t * wd_t)
     exp_avg.lerp_(grad, 1 - beta1_t)
     exp_avg_sq.lerp_(grad.square(), 1 - beta2_t)
     bias1 = 1 - beta1_t ** step_t
     bias2 = 1 - beta2_t ** step_t
     denom = (exp_avg_sq / bias2).sqrt() + eps_t
     step_size = lr_t / bias1
+    
+    # Cautious weight decay
+    mask = (exp_avg * p) >= 0
+    p.mul_(1 - lr_t * wd_t * mask)
+    
     p.add_(exp_avg / denom, alpha=-step_size)
 
-@torch.compile(dynamic=False, fullgraph=True)
+@torch.compile(dynamic=True, fullgraph=False)
 def muon_step_fused(stacked_grads, stacked_params, momentum_buffer, second_momentum_buffer,
                     momentum_t, lr_t, wd_t, beta2_t, ns_steps, red_dim):
     # Nesterov momentum
@@ -98,6 +117,8 @@ class MuonAdamW(torch.optim.Optimizer):
 
     def _step_adamw(self, group):
         for p in group['params']:
+            if not isinstance(p, torch.Tensor):
+                continue
             if p.grad is None:
                 continue
             grad = p.grad
@@ -118,30 +139,58 @@ class MuonAdamW(torch.optim.Optimizer):
                             self._adamw_beta2_t, self._adamw_eps_t, self._adamw_wd_t)
 
     def _step_muon(self, group):
-        params = group['params']
+        params = [p for p in group['params'] if isinstance(p, torch.Tensor)]
         if not params:
             return
-        p = params[0]
-        state = self.state[p]
+            
+        active_indices = [i for i, p in enumerate(params) if p.grad is not None]
+        if not active_indices:
+            return
+            
+        anchor_param = params[0]
+        state = self.state[anchor_param]
         num_params = len(params)
-        shape, device, dtype = p.shape, p.device, p.dtype
+        shape, device, dtype = anchor_param.shape, anchor_param.device, anchor_param.dtype
+        
         if "momentum_buffer" not in state:
             state["momentum_buffer"] = torch.zeros(num_params, *shape, dtype=dtype, device=device)
         if "second_momentum_buffer" not in state:
             state_shape = (num_params, shape[-2], 1) if shape[-2] >= shape[-1] else (num_params, 1, shape[-1])
             state["second_momentum_buffer"] = torch.zeros(state_shape, dtype=dtype, device=device)
+            
         red_dim = -1 if shape[-2] >= shape[-1] else -2
-        stacked_grads = torch.stack([p.grad for p in params])
-        stacked_params = torch.stack(params)
+        
+        if len(active_indices) == num_params:
+            stacked_grads = torch.stack([p.grad for p in params])
+            stacked_params = torch.stack(params)
+            momentum_buffer = state["momentum_buffer"]
+            second_momentum_buffer = state["second_momentum_buffer"]
+            update_state = False
+            active_params = params
+        else:
+            active_params = [params[i] for i in active_indices]
+            stacked_grads = torch.stack([p.grad for p in active_params])
+            stacked_params = torch.stack(active_params)
+            active_indices_tensor = torch.tensor(active_indices, device=device, dtype=torch.long)
+            momentum_buffer = state["momentum_buffer"][active_indices_tensor]
+            second_momentum_buffer = state["second_momentum_buffer"][active_indices_tensor]
+            update_state = True
+            
         self._muon_momentum_t.fill_(group["momentum"])
         self._muon_beta2_t.fill_(group["beta2"] if group["beta2"] is not None else 0.0)
         self._muon_lr_t.fill_(group["lr"] * max(1.0, shape[-2] / shape[-1])**0.5)
         self._muon_wd_t.fill_(group["weight_decay"])
+        
         muon_step_fused(stacked_grads, stacked_params,
-                        state["momentum_buffer"], state["second_momentum_buffer"],
+                        momentum_buffer, second_momentum_buffer,
                         self._muon_momentum_t, self._muon_lr_t, self._muon_wd_t,
                         self._muon_beta2_t, group["ns_steps"], red_dim)
-        torch._foreach_copy_(params, list(stacked_params.unbind(0)))
+                        
+        torch._foreach_copy_(active_params, list(stacked_params.unbind(0)))
+        
+        if update_state:
+            state["momentum_buffer"][active_indices_tensor] = momentum_buffer
+            state["second_momentum_buffer"][active_indices_tensor] = second_momentum_buffer
 
     @torch.no_grad()
     def step(self):
@@ -153,12 +202,40 @@ class MuonAdamW(torch.optim.Optimizer):
 
 def _is_no_decay_param(param: nn.Parameter, param_name: str) -> bool:
     """Check if parameter should not have weight decay"""
+    param_name_lower = param_name.lower()
+
     # Check if ends with .bias
     if param_name.endswith(".bias"):
         return True
     
     # Check if contains "norm" (case-insensitive)
-    if "norm" in param_name.lower():
+    if "norm" in param_name_lower:
+        return True
+
+    # Exclude residual scaling/gating params from weight decay.
+    #   ffn1_res_proj, ffn1_res_norm, ffn1_res_mix_gate_logit
+    #   attn_res_proj, attn_res_norm, attn_res_mix_gate_logit
+    #   conv_res_proj, conv_res_norm, conv_res_mix_gate_logit
+    #   ffn2_res_proj, ffn2_res_norm, ffn2_res_mix_gate_logit
+    #   mlp_res_proj,  mlp_res_norm,  mlp_res_mix_gate_logit
+    no_decay_exact_keywords = [
+        "ffn1_res_proj",
+        "ffn1_res_norm",
+        "ffn1_res_mix_gate_logit",
+        "attn_res_proj",
+        "attn_res_norm",
+        "attn_res_mix_gate_logit",
+        "conv_res_proj",
+        "conv_res_norm",
+        "conv_res_mix_gate_logit",
+        "ffn2_res_proj",
+        "ffn2_res_norm",
+        "ffn2_res_mix_gate_logit",
+        "mlp_res_proj",
+        "mlp_res_norm",
+        "mlp_res_mix_gate_logit",
+    ]
+    if any(keyword in param_name_lower for keyword in no_decay_exact_keywords):
         return True
     
     # Check specific keywords
@@ -178,7 +255,7 @@ def _is_no_decay_param(param: nn.Parameter, param_name: str) -> bool:
         "residual_layer_norm",
         "depthwise_layer_norm",
     ]
-    return any(keyword in param_name for keyword in no_decay_keywords)
+    return any(keyword.lower() in param_name_lower for keyword in no_decay_keywords)
 
 
 def _collect_params_by_pattern(
@@ -389,7 +466,7 @@ def _create_encoder_layerwise_param_groups(model: nn.Module, config: TrainingCon
         
         _add_param_group(
             param_groups, encoder_layer_params[layer_idx]["decay"],
-            layer_lr, config.weight_decay, f"encoder_layer_{layer_idx}_decay"
+            layer_lr, _get_scope_weight_decay(config, "speech_encoder"), f"encoder_layer_{layer_idx}_decay"
         )
         _add_param_group(
             param_groups, encoder_layer_params[layer_idx]["no_decay"],
@@ -399,7 +476,7 @@ def _create_encoder_layerwise_param_groups(model: nn.Module, config: TrainingCon
         logger.info(f"  Encoder layer {layer_idx}: lr={layer_lr:.2e} (base={encoder_lr:.2e}, decay_rate={config.layer_wise_lr_decay_rate})")
     
     # Add other encoder params (use top layer LR)
-    _add_param_group(param_groups, other_encoder_params["decay"], encoder_lr, config.weight_decay, "encoder_other_decay")
+    _add_param_group(param_groups, other_encoder_params["decay"], encoder_lr, _get_scope_weight_decay(config, "speech_encoder"), "encoder_other_decay")
     _add_param_group(param_groups, other_encoder_params["no_decay"], encoder_lr, 0.0, "encoder_other_no_decay")
     
     return param_groups
@@ -457,7 +534,7 @@ def _create_stage_b_layerwise_param_groups(model: nn.Module, config: TrainingCon
         layer_lr = config.encoder_lr * (config.layer_wise_lr_decay_rate ** (num_encoder_layers - 1 - layer_idx))
         _add_param_group(
             param_groups, encoder_layer_params[layer_idx]["decay"],
-            layer_lr, config.weight_decay, f"encoder_layer_{layer_idx}_decay"
+            layer_lr, _get_scope_weight_decay(config, "speech_encoder"), f"encoder_layer_{layer_idx}_decay"
         )
         _add_param_group(
             param_groups, encoder_layer_params[layer_idx]["no_decay"],
@@ -465,7 +542,7 @@ def _create_stage_b_layerwise_param_groups(model: nn.Module, config: TrainingCon
         )
     
     # Add other encoder params
-    _add_param_group(param_groups, other_encoder_params["decay"], config.encoder_lr, config.weight_decay, "encoder_other_decay")
+    _add_param_group(param_groups, other_encoder_params["decay"], config.encoder_lr, _get_scope_weight_decay(config, "speech_encoder"), "encoder_other_decay")
     _add_param_group(param_groups, other_encoder_params["no_decay"], config.encoder_lr, 0.0, "encoder_other_no_decay")
     
     # Add decoder layer params with layer-wise LR (only for unfrozen layers)
@@ -473,7 +550,7 @@ def _create_stage_b_layerwise_param_groups(model: nn.Module, config: TrainingCon
         layer_lr = decoder_lr * (config.layer_wise_lr_decay_rate ** (num_decoder_layers - 1 - layer_idx))
         _add_param_group(
             param_groups, decoder_layer_params[layer_idx]["decay"],
-            layer_lr, config.weight_decay, f"decoder_layer_{layer_idx}_decay"
+            layer_lr, _get_scope_weight_decay(config, "text_decoder"), f"decoder_layer_{layer_idx}_decay"
         )
         _add_param_group(
             param_groups, decoder_layer_params[layer_idx]["no_decay"],
@@ -482,7 +559,7 @@ def _create_stage_b_layerwise_param_groups(model: nn.Module, config: TrainingCon
         logger.info(f"  Decoder layer {layer_idx}: lr={layer_lr:.2e} (base={decoder_lr:.2e})")
     
     # Add other decoder params
-    _add_param_group(param_groups, other_decoder_params["decay"], decoder_lr, config.weight_decay, "decoder_other_decay")
+    _add_param_group(param_groups, other_decoder_params["decay"], decoder_lr, _get_scope_weight_decay(config, "text_decoder"), "decoder_other_decay")
     _add_param_group(param_groups, other_decoder_params["no_decay"], decoder_lr, 0.0, "decoder_other_no_decay")
     
     return param_groups
@@ -512,7 +589,7 @@ def create_optimizer_stage_a(model: nn.Module, config: TrainingConfig, lr: Optio
     else:
         # Standard: all encoder params with same LR
         encoder_decay, encoder_no_decay = _collect_params_by_pattern(model, "", requires_grad_only=True)
-        _add_param_group(param_groups, encoder_decay, lr, config.weight_decay, "encoder_decay")
+        _add_param_group(param_groups, encoder_decay, lr, _get_scope_weight_decay(config, "speech_encoder"), "encoder_decay")
         _add_param_group(param_groups, encoder_no_decay, lr, 0.0, "encoder_no_decay")
         logger.info(f"Stage A optimizer: encoder_lr={lr:.2e}")
     
@@ -554,11 +631,11 @@ def create_optimizer_stage_b(model: nn.Module, config: TrainingConfig, lr: Optio
         decoder_no_decay = [p for p in decoder_no_decay if p not in encoder_params_set]
         
         # Add encoder params with encoder_lr
-        _add_param_group(param_groups, encoder_decay, config.encoder_lr, config.weight_decay, "encoder_decay")
+        _add_param_group(param_groups, encoder_decay, config.encoder_lr, _get_scope_weight_decay(config, "speech_encoder"), "encoder_decay")
         _add_param_group(param_groups, encoder_no_decay, config.encoder_lr, 0.0, "encoder_no_decay")
         
         # Add decoder params with decoder_lr
-        _add_param_group(param_groups, decoder_decay, lr, config.weight_decay, "decoder_top_decay")
+        _add_param_group(param_groups, decoder_decay, lr, _get_scope_weight_decay(config, "text_decoder"), "decoder_top_decay")
         _add_param_group(param_groups, decoder_no_decay, lr, 0.0, "decoder_top_no_decay")
         logger.info(f"Stage B optimizer: encoder_lr={config.encoder_lr:.2e}, decoder_top_lr={lr:.2e}")
     
@@ -669,7 +746,7 @@ def _create_layerwise_param_groups(model: nn.Module, config: TrainingConfig, dec
         layer_lr = config.encoder_lr * (config.layer_wise_lr_decay_rate ** (num_encoder_layers - 1 - layer_idx))
         _add_param_group(
             param_groups, encoder_layer_params[layer_idx]["decay"],
-            layer_lr, config.weight_decay, f"encoder_layer_{layer_idx}_decay"
+            layer_lr, _get_scope_weight_decay(config, "speech_encoder"), f"encoder_layer_{layer_idx}_decay"
         )
         _add_param_group(
             param_groups, encoder_layer_params[layer_idx]["no_decay"],
@@ -678,7 +755,7 @@ def _create_layerwise_param_groups(model: nn.Module, config: TrainingConfig, dec
         logger.info(f"  Encoder layer {layer_idx}: lr={layer_lr:.2e} (base={config.encoder_lr:.2e})")
     
     # Add other encoder params (use top layer LR)
-    _add_param_group(param_groups, other_encoder_params["decay"], config.encoder_lr, config.weight_decay, "encoder_other_decay")
+    _add_param_group(param_groups, other_encoder_params["decay"], config.encoder_lr, _get_scope_weight_decay(config, "speech_encoder"), "encoder_other_decay")
     _add_param_group(param_groups, other_encoder_params["no_decay"], config.encoder_lr, 0.0, "encoder_other_no_decay")
     
     # Add decoder layer params with layer-wise LR
@@ -688,7 +765,7 @@ def _create_layerwise_param_groups(model: nn.Module, config: TrainingConfig, dec
         
         _add_param_group(
             param_groups, decoder_layer_params[layer_idx]["decay"],
-            layer_lr, config.weight_decay, f"decoder_layer_{layer_idx}_decay"
+            layer_lr, _get_scope_weight_decay(config, "text_decoder"), f"decoder_layer_{layer_idx}_decay"
         )
         _add_param_group(
             param_groups, decoder_layer_params[layer_idx]["no_decay"],
@@ -696,7 +773,7 @@ def _create_layerwise_param_groups(model: nn.Module, config: TrainingConfig, dec
         )
     
     # Add lm_head params
-    _add_param_group(param_groups, lm_head_params["decay"], decoder_lr, config.weight_decay, "lm_head_decay")
+    _add_param_group(param_groups, lm_head_params["decay"], decoder_lr, _get_scope_weight_decay(config, "text_decoder"), "lm_head_decay")
     _add_param_group(param_groups, lm_head_params["no_decay"], decoder_lr, 0.0, "lm_head_no_decay")
     
     return param_groups
@@ -715,11 +792,11 @@ def _create_standard_param_groups(model: nn.Module, config: TrainingConfig, deco
     decoder_no_decay = [p for p in decoder_no_decay if p not in encoder_params_set]
     
     # Add encoder params
-    _add_param_group(param_groups, encoder_decay, config.encoder_lr, config.weight_decay, "encoder_decay")
+    _add_param_group(param_groups, encoder_decay, config.encoder_lr, _get_scope_weight_decay(config, "speech_encoder"), "encoder_decay")
     _add_param_group(param_groups, encoder_no_decay, config.encoder_lr, 0.0, "encoder_no_decay")
     
     # Add decoder params
-    _add_param_group(param_groups, decoder_decay, decoder_lr, config.weight_decay, "decoder_full_decay")
+    _add_param_group(param_groups, decoder_decay, decoder_lr, _get_scope_weight_decay(config, "text_decoder"), "decoder_full_decay")
     _add_param_group(param_groups, decoder_no_decay, decoder_lr, 0.0, "decoder_full_no_decay")
     
     return param_groups
@@ -864,7 +941,7 @@ def _add_layerwise_params(
         
         for key in ['decay', 'no_decay']:
             if encoder_layer_params[layer_idx][key]:
-                wd = config.weight_decay if key == 'decay' else 0.0
+                wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
                 added_count += _add_param_group_to_optimizer(
                     optimizer,
                     config,
@@ -881,7 +958,7 @@ def _add_layerwise_params(
     encoder_other_lr_adjusted = encoder_lr_base * current_multiplier
     for key in ['decay', 'no_decay']:
         if other_encoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -901,7 +978,7 @@ def _add_layerwise_params(
         
         for key in ['decay', 'no_decay']:
             if decoder_layer_params[layer_idx][key]:
-                wd = config.weight_decay if key == 'decay' else 0.0
+                wd = _get_scope_weight_decay(config, "text_decoder") if key == 'decay' else 0.0
                 added_count += _add_param_group_to_optimizer(
                     optimizer,
                     config,
@@ -919,7 +996,7 @@ def _add_layerwise_params(
     
     for key in ['decay', 'no_decay']:
         if other_decoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "text_decoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -980,7 +1057,7 @@ def _add_standard_params(
     # Add encoder params
     for key in ['decay', 'no_decay']:
         if encoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -994,7 +1071,7 @@ def _add_standard_params(
     # Add decoder params
     for key in ['decay', 'no_decay']:
         if decoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "text_decoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -1062,7 +1139,7 @@ def _add_encoder_layerwise_params(
         
         for key in ['decay', 'no_decay']:
             if encoder_layer_params[layer_idx][key]:
-                wd = config.weight_decay if key == 'decay' else 0.0
+                wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
                 added_count += _add_param_group_to_optimizer(
                     optimizer,
                     config,
@@ -1079,7 +1156,7 @@ def _add_encoder_layerwise_params(
     other_lr_adjusted = encoder_lr_base * current_multiplier
     for key in ['decay', 'no_decay']:
         if other_encoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -1147,7 +1224,7 @@ def _add_stage_b_layerwise_params(
         
         for key in ['decay', 'no_decay']:
             if encoder_layer_params[layer_idx][key]:
-                wd = config.weight_decay if key == 'decay' else 0.0
+                wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
                 added_count += _add_param_group_to_optimizer(
                     optimizer,
                     config,
@@ -1162,7 +1239,7 @@ def _add_stage_b_layerwise_params(
     encoder_other_lr_adjusted = encoder_lr_base * current_multiplier
     for key in ['decay', 'no_decay']:
         if other_encoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "speech_encoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -1181,7 +1258,7 @@ def _add_stage_b_layerwise_params(
         
         for key in ['decay', 'no_decay']:
             if decoder_layer_params[layer_idx][key]:
-                wd = config.weight_decay if key == 'decay' else 0.0
+                wd = _get_scope_weight_decay(config, "text_decoder") if key == 'decay' else 0.0
                 added_count += _add_param_group_to_optimizer(
                     optimizer,
                     config,
@@ -1198,7 +1275,7 @@ def _add_stage_b_layerwise_params(
     decoder_other_lr_adjusted = decoder_lr_base * current_multiplier
     for key in ['decay', 'no_decay']:
         if other_decoder_params[key]:
-            wd = config.weight_decay if key == 'decay' else 0.0
+            wd = _get_scope_weight_decay(config, "text_decoder") if key == 'decay' else 0.0
             added_count += _add_param_group_to_optimizer(
                 optimizer,
                 config,
@@ -1210,4 +1287,3 @@ def _add_stage_b_layerwise_params(
             )
     
     return added_count
-

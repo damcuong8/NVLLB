@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from collections import OrderedDict
-from typing import Tuple, Optional
+from typing import Tuple, Optional, Dict, Any, Union
 
 
 
@@ -20,7 +20,8 @@ def compute_token_kd_loss(
     dtkd_weight: float = 0.0,
     ignore_index: int = -100,
     reduction: str = "mean",
-) -> Tuple[torch.Tensor, int]:
+    return_kd_stats: bool = False,
+) -> Tuple[torch.Tensor, int, Dict[str, float]]:
     """
     Compute token-level Decoupled Knowledge Distillation (DKD) loss.
 
@@ -56,8 +57,8 @@ def compute_token_kd_loss(
         reduction: "mean" or "sum". "mean" divides by number of valid tokens.
     
     Returns:
-        kd_loss: scalar tensor (DKD loss, scaled by ``tau_dkd**2`` when DKD runs).
-        n_valid_tokens: int, number of tokens used in the loss (for logging).
+        (kd_loss, n_valid_tokens, kd_stats) where ``kd_stats`` is an empty dict
+        when ``return_kd_stats`` is False.
     """
     assert text_pivot_logits.dim() == 3 and audio_logits.dim() == 3, "Logits must be (B,L,V)"
     assert text_pivot_logits.shape == audio_logits.shape, "Teacher and student logits must have same shape"
@@ -67,7 +68,18 @@ def compute_token_kd_loss(
     valid_mask = labels != ignore_index  # (B, L)
     n_valid_tokens_t = valid_mask.sum()
     if n_valid_tokens_t.item() == 0:
-        return torch.zeros((), device=audio_logits.device, dtype=audio_logits.dtype), n_valid_tokens_t
+        kd_stats: Dict[str, float] = {}
+        if return_kd_stats:
+            kd_stats = {
+                "kd/n_valid_tokens": 0.0,
+                "kd/beta_eff": float(beta),
+                "kd/m_bar": 0.0,
+            }
+        return (
+            torch.zeros((), device=audio_logits.device, dtype=audio_logits.dtype),
+            n_valid_tokens_t,
+            kd_stats,
+        )
 
     T_dkd = float(tau_dkd)
     student_log_prob = F.log_softmax(audio_logits / T_dkd, dim=-1)  # (B, L, V)
@@ -101,13 +113,19 @@ def compute_token_kd_loss(
     s_non = s_non / s_non.sum(dim=1, keepdim=True).clamp_min(eps)
     nckd_per_token = (t_non * (torch.log(t_non.clamp_min(eps)) - torch.log(s_non.clamp_min(eps)))).sum(dim=1)
 
+    m_bar_value = 0.0
     if beta_adaptive and V >= 2:
         top2_vals, _ = t_prob.topk(k=2, dim=-1)
         m_per_token = top2_vals[:, 0] - top2_vals[:, 1]
         m_bar = m_per_token.mean().clamp(0.0, 1.0)
+        m_bar_value = float(m_bar.detach().item())
         beta_eff = beta_min + (1.0 - m_bar) * (beta_max - beta_min)
     else:
         beta_eff = beta
+        if V >= 2:
+            top2_vals, _ = t_prob.topk(k=2, dim=-1)
+            m_per_token = top2_vals[:, 0] - top2_vals[:, 1]
+            m_bar_value = float(m_per_token.mean().clamp(0.0, 1.0).detach().item())
 
     dkd_per_token = (alpha * tckd_per_token + beta_eff * nckd_per_token) * (T_dkd * T_dkd)
 
@@ -118,18 +136,36 @@ def compute_token_kd_loss(
     else:
         raise ValueError(f"Unknown reduction: {reduction}")
 
+    dtkd_stats: Optional[Dict[str, float]] = None
     if dtkd_weight != 0.0:
-        dtkd_loss, _ = compute_DTKD_loss(
+        dtkd_result = compute_DTKD_loss(
             text_pivot_logits,
             audio_logits,
             labels,
             tau=tau_dtkd,
             ignore_index=ignore_index,
             reduction=reduction,
+            return_temperature_stats=return_kd_stats,
         )
+        if return_kd_stats:
+            dtkd_loss, _, dtkd_stats = dtkd_result
+        else:
+            dtkd_loss, _ = dtkd_result
         kd_loss = kd_loss + dtkd_weight * dtkd_loss
 
-    return kd_loss, n_valid_tokens_t
+    kd_stats: Dict[str, float] = {}
+    if return_kd_stats:
+        kd_stats = {
+            "kd/n_valid_tokens": float(n_valid_tokens_t.detach().item()),
+            "kd/tau_dkd": float(T_dkd),
+            "kd/alpha": float(alpha),
+            "kd/beta_eff": float(beta_eff.detach().item()) if isinstance(beta_eff, torch.Tensor) else float(beta_eff),
+            "kd/m_bar": m_bar_value,
+            "kd/dtkd_weight": float(dtkd_weight),
+        }
+        if dtkd_stats is not None:
+            kd_stats.update(dtkd_stats)
+    return kd_loss, n_valid_tokens_t, kd_stats
 
 
 def compute_DTKD_loss(
@@ -139,7 +175,8 @@ def compute_DTKD_loss(
     tau: float = 2.0,
     ignore_index: int = -100,
     reduction: str = "mean",
-) -> Tuple[torch.Tensor, int]:
+    return_temperature_stats: bool = False,
+) -> Union[Tuple[torch.Tensor, int], Tuple[torch.Tensor, int, Dict[str, float]]]:
     """
     Compute Dynamic Temperature Knowledge Distillation (DTKD) loss.
 
@@ -163,6 +200,20 @@ def compute_DTKD_loss(
     valid_mask = labels != ignore_index  # (B, L)
     n_valid_tokens_t = valid_mask.sum()  # 0-dim tensor
     if n_valid_tokens_t.item() == 0:
+        if return_temperature_stats:
+            return (
+                torch.zeros((), device=audio_logits.device, dtype=audio_logits.dtype),
+                n_valid_tokens_t,
+                {
+                    "kd/tau_dtkd_base": float(tau),
+                    "kd/t_stu_mean": 0.0,
+                    "kd/t_stu_min": 0.0,
+                    "kd/t_stu_max": 0.0,
+                    "kd/t_tea_mean": 0.0,
+                    "kd/t_tea_min": 0.0,
+                    "kd/t_tea_max": 0.0,
+                },
+            )
         return torch.zeros((), device=audio_logits.device, dtype=audio_logits.dtype), n_valid_tokens_t
 
     T = float(tau)
@@ -193,6 +244,20 @@ def compute_DTKD_loss(
         dtkd_loss = dtkd_per_token.sum()
     else:
         raise ValueError(f"Unknown reduction: {reduction}")
+
+    if return_temperature_stats:
+        t_stu_flat = T_stu.squeeze(-1).squeeze(-1).detach()
+        t_tea_flat = T_tea.squeeze(-1).squeeze(-1).detach()
+        dtkd_stats: Dict[str, float] = {
+            "kd/tau_dtkd_base": float(T),
+            "kd/t_stu_mean": float(t_stu_flat.mean().item()),
+            "kd/t_stu_min": float(t_stu_flat.min().item()),
+            "kd/t_stu_max": float(t_stu_flat.max().item()),
+            "kd/t_tea_mean": float(t_tea_flat.mean().item()),
+            "kd/t_tea_min": float(t_tea_flat.min().item()),
+            "kd/t_tea_max": float(t_tea_flat.max().item()),
+        }
+        return dtkd_loss, n_valid_tokens_t, dtkd_stats
 
     return dtkd_loss, n_valid_tokens_t
 

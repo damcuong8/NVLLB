@@ -125,7 +125,7 @@ class ViBaSpeechToTextDataset(Dataset):
             else:
                 transforms = []
 
-                # 1. Pitch Shift (Không cần folder)
+                # 1. Pitch Shift
                 transforms.append(
                     PitchShift(
                         min_semitones=-2,
@@ -135,7 +135,7 @@ class ViBaSpeechToTextDataset(Dataset):
                 )
                 logger.info("Augmentation: Added PitchShift")
                 
-                # 2. Background Noise (Yêu cầu noise_dir)
+                # 2. Background Noise (requires noise_dir)
                 if noise_dir and os.path.exists(noise_dir):
                     transforms.append(
                         AddBackgroundNoise(
@@ -149,13 +149,13 @@ class ViBaSpeechToTextDataset(Dataset):
                 elif noise_dir:
                     logger.warning(f"Augmentation: noise_dir '{noise_dir}' not found. Skipping Noise.")
 
-                # 3. RIR / Reverb (Yêu cầu rir_dir)
+                # 3. RIR / Reverb (requires rir_dir)
                 if rir_dir and os.path.exists(rir_dir):
                     transforms.append(
                         ApplyImpulseResponse(
                             ir_path=rir_dir,
                             p=aug_rir_prob,
-                            leave_length_unchanged=True # Quan trọng để giữ độ dài audio
+                            leave_length_unchanged=True # Important to keep audio length
                         )
                     )
                     logger.info(f"Augmentation: Added RIR from {rir_dir}")
@@ -254,62 +254,37 @@ class ViBaSpeechToTextDataset(Dataset):
         """Process audio: convert to mono, resample, apply augmentation"""
         waveform = waveform.float()
 
-        # 1. Convert to mono first
         if self.mono and waveform.shape[0] > 1:
             waveform = torch.mean(waveform, dim=0, keepdim=True)
             
-        # 2. Resample logic
         if sr != self.target_sr:
-            # (Giữ nguyên logic resample cũ của bạn để đảm bảo tương thích)
             if waveform.ndim > 1:
                 waveform_squeeze = waveform.squeeze(0)
             else:
                 waveform_squeeze = waveform
 
-            if LIBROSA_AVAILABLE:
-                waveform_np = waveform_squeeze.numpy()
-                waveform_resampled = librosa.resample(
-                    waveform_np,
-                    orig_sr=sr,
-                    target_sr=self.target_sr,
-                    res_type='kaiser_best'
-                )
-                waveform = torch.from_numpy(waveform_resampled)
-            else:
-                # Fallback torch interpolate
-                ratio = self.target_sr / sr
-                new_length = int(waveform.shape[-1] * ratio)
-                waveform = torch.nn.functional.interpolate(
-                    waveform.unsqueeze(0).unsqueeze(0),
-                    size=new_length,
-                    mode='linear',
-                    align_corners=False
-                ).squeeze(0).squeeze(0)
+            waveform_np = waveform_squeeze.numpy()
+            waveform_resampled = librosa.resample(
+                waveform_np,
+                orig_sr=sr,
+                target_sr=self.target_sr,
+                res_type='kaiser_best'
+            )
+            waveform = torch.from_numpy(waveform_resampled)
             
             sr = self.target_sr
 
-        # 3. Đảm bảo shape chuẩn trước khi augment (Audiomentations thích 1D cho mono)
-        # Waveform lúc này có thể là (1, T) hoặc (T,)
         if waveform.ndim == 2 and waveform.shape[0] == 1:
-             waveform = waveform.squeeze(0) # Về (T,)
+             waveform = waveform.squeeze(0)
 
-        # --- THAY ĐỔI: Áp dụng Audiomentations ---
         if self.use_augmentation and self.augment_pipeline is not None:
             try:
-                # Audiomentations yêu cầu numpy array
                 wav_np = waveform.numpy()
-                
-                # Apply pipeline
-                # sample_rate là bắt buộc cho PitchShift
                 augmented_wav_np = self.augment_pipeline(samples=wav_np, sample_rate=sr)
-                
-                # Convert back to Tensor
                 waveform = torch.from_numpy(augmented_wav_np)
             except Exception as e:
                 logger.warning(f"Audiomentations failed: {e}. Using original waveform.")
 
-        # Đảm bảo đầu ra luôn là (T,) hoặc (1, T) tùy vào model yêu cầu
-        # SeamlessM4T thường chấp nhận input (T,) trong feature extractor
         return waveform
 
     def _tokenize_text(self, text: str, language: str) -> tuple:
@@ -346,7 +321,7 @@ class ViBaSpeechToTextDataset(Dataset):
         vie_text = str(row[self.vie_col]) if not pd.isna(row[self.vie_col]) else ""
         eng_text = str(row[self.eng_col]) if (self.eng_col in self.df.columns and not pd.isna(row[self.eng_col])) else None
 
-        # Load & Process (bao gồm augmentation)
+        # Load & Process (includes augmentation)
         waveform, sr, duration_seconds = self._load_audio(audio_source)
         waveform = self._process_audio(waveform, sr)
 
@@ -582,7 +557,6 @@ class DataCollatorSpeechToText:
             "audio_attention_mask": audio_features["attention_mask"],
         }
 
-        # Process target language tokens (labels)
         target_ids = self._get_language_tokens(features, self.target_language)
 
         if target_ids:
@@ -590,12 +564,7 @@ class DataCollatorSpeechToText:
             labels = self._prepare_labels(labels_batch["input_ids"], labels_batch["attention_mask"])
             batch["labels"] = labels
 
-            # Create decoder_input_ids explicitly
             pad_token_id = self.processor.tokenizer.pad_token_id
-            
-            # Determine decoder_start_token_id
-            # 1. Try tokenizer.decoder_start_token_id
-            # 2. Fallback to eos_token_id (standard for Seamless/BART)
             decoder_start_token_id = self.processor.tokenizer.eos_token_id
             if hasattr(self.processor.tokenizer, "decoder_start_token_id") and self.processor.tokenizer.decoder_start_token_id is not None:
                 decoder_start_token_id = self.processor.tokenizer.decoder_start_token_id
@@ -607,22 +576,18 @@ class DataCollatorSpeechToText:
             # Create decoder_attention_mask (1 for valid, 0 for pad)
             batch["decoder_attention_mask"] = (batch["decoder_input_ids"] != pad_token_id).long()
 
-            # Keep raw target token IDs and masks for debugging/analysis
             batch["labels_input_ids"] = labels_batch["input_ids"]
             batch["labels_attention_mask"] = labels_batch["attention_mask"]
 
-        # Process pivot language tokens (for context/conditioning)
         pivot_ids = self._get_language_tokens(features, self.pivot_language)
 
         if pivot_ids:
             pivot_batch = self._pad_tokens(pivot_ids)
             batch["text_input_pivot_ids"] = pivot_batch["input_ids"]
             batch["text_pivot_attention_mask"] = pivot_batch["attention_mask"]
-        # Add raw text for evaluation (reference text)
         batch["raw_vie"] = [f.get("raw_vie", "") for f in features]
         batch["raw_eng"] = [f.get("raw_eng", "") for f in features]
 
-        # Add audio durations for logging/debugging
         if "audio_duration_seconds" in features[0]:
             batch["audio_durations"] = [f["audio_duration_seconds"] for f in features]
 

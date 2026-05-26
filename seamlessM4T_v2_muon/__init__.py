@@ -6,7 +6,7 @@ with curriculum learning, FSDP, and knowledge distillation.
 __version__ = "2.0.0"
 
 # Core configurations
-from .configs import TrainingConfig, FSDPConfig
+from .configs import TrainingConfig, FSDPStudentConfig, FSDPTeacherConfig
 
 # Datasets and data processing
 from .datasets import (
@@ -18,7 +18,7 @@ from .datasets import (
 from .model_utils import (
     setup_distributed,
     cleanup_distributed,
-    create_model,
+    load_pretrained_model,
     wrap_model_with_fsdp,
 )
 
@@ -28,10 +28,9 @@ from .optimizer_utils import (
     add_new_param_groups_to_optimizer,
 )
 from .scheduler_utils import (
-    GroupInitialLambdaLR,
+    GroupCosineWarmupLR,
     create_cosine_scheduler,
     get_current_lr_multiplier,
-    get_scheduler,
 )
 
 # Training stages
@@ -50,13 +49,14 @@ from .checkpoint_utils import (
 )
 
 # Trainer
-from .trainer import CurriculumTrainer, train_stage
+from .trainer import CurriculumTrainer
 
 
 __all__ = [
     # Configs
     "TrainingConfig",
-    "FSDPConfig",
+    "FSDPStudentConfig",
+    "FSDPTeacherConfig",
     
     # Datasets
     "ViBaSpeechToTextDataset",
@@ -65,7 +65,7 @@ __all__ = [
     # Model utils
     "setup_distributed",
     "cleanup_distributed",
-    "create_model",
+    "load_pretrained_model",
     "wrap_model_with_fsdp",
     
     # Optimizer & Scheduler
@@ -74,7 +74,6 @@ __all__ = [
     "GroupCosineWarmupLR",
     "create_cosine_scheduler",
     "get_current_lr_multiplier",
-    "get_scheduler",
     
     # Training stages
     "setup_stage_a",
@@ -89,7 +88,6 @@ __all__ = [
     
     # Trainer
     "CurriculumTrainer",
-    "train_stage",
 ]
 
 

@@ -4,7 +4,6 @@ Handles model creation, FSDP wrapping, and distributed setup
 """
 
 import os
-import sys
 import logging
 import importlib
 from functools import partial
@@ -27,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 def _load_model_classes(module_name: str):
     """Load model classes from a configurable Python module path."""
-
     try:
         model_module = importlib.import_module(module_name)
     except ImportError as exc:
@@ -83,13 +81,12 @@ def cleanup_distributed():
 def load_pretrained_model(config: TrainingConfig):
     """Load pretrained model"""
     logger.info(f"Loading model configuration from {config.model_name_or_path}")
-    model_module_name = getattr(config, "model_module_name", "seamlessm4t_v2")
+    model_module_name = getattr(config, "model_module_name", "speech2text_model_v2")
     model_s2t_cls, model_t2t_cls = _load_model_classes(model_module_name)
     logger.info("Using model classes from module: %s", model_module_name)
     
     # Create model config
     model_config = SeamlessM4Tv2Config()
-    model_config.attn_res_mix_gate_logit_init = float(config.attn_res_mix_gate_logit_init)
     
     # DEBUG: Print config values to verify custom modifications
     logger.info("="*80)
@@ -138,7 +135,6 @@ def load_pretrained_model(config: TrainingConfig):
         local_files_only=local_files_only,
         force_download=force_download,
     )
-    
     # DEBUG: Verify config values in loaded model
     logger.info("="*80)
     logger.info("🔍 DEBUG: Model Config Values (from loaded model.config)")
@@ -164,9 +160,10 @@ def load_pretrained_model(config: TrainingConfig):
 
     teacher_model = None
     if config.use_kd:
+        from seamlessm4t_v2 import SeamlessM4Tv2ForTextToText
         logger.info("Loading teacher model!")
         hf_token = os.getenv("HF_TOKEN") or None
-        teacher_model = model_t2t_cls.from_pretrained(
+        teacher_model = SeamlessM4Tv2ForTextToText.from_pretrained(
             pretrained_source,
             config=model_config,
             cache_dir=hf_cache_dir,
@@ -281,7 +278,7 @@ def wrap_model_with_fsdp(
     # Get auto wrap policy
     auto_wrap_policy = FSDPStudentConfig.get_auto_wrap_policy(
         model_config,
-        model_module_name=getattr(config, "model_module_name", "seamlessm4t_v2"),
+        model_module_name=getattr(config, "model_module_name", "speech2text_model_v2"),
     )
     
     # CPU offload config
@@ -366,7 +363,7 @@ def wrap_teacher_model_with_fsdp(
     # Get auto wrap policy
     auto_wrap_policy = FSDPTeacherConfig.get_auto_wrap_policy_teacher(
         model_config,
-        model_module_name=getattr(config, "model_module_name", "seamlessm4t_v2"),
+        model_module_name=getattr(config, "model_module_name", "speech2text_model_v2"),
     )
     
     # CPU offload config

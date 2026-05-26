@@ -6,8 +6,10 @@ Uses CurriculumTrainer from trainer.py
 
 import os
 import logging
+import random
+import numpy as np
 import torch
-from torch.utils.data import DataLoader
+from torchdata.stateful_dataloader import StatefulDataLoader
 import argparse
 
 # Import modules
@@ -45,6 +47,12 @@ logger = logging.getLogger(__name__)
 # Mitigate CUDA memory fragmentation unless user already set it externally.
 os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
 
+
+def seed_worker(worker_id: int) -> None:
+    """Ensure each dataloader worker has deterministic RNG state."""
+    worker_seed = torch.initial_seed() % (2**32)
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
 
 def main(config: TrainingConfig | None = None):
     """Main training function for single GPU with curriculum learning support"""
@@ -206,7 +214,10 @@ def main(config: TrainingConfig | None = None):
     logger.info("="*80)
     
     # Create DataLoader (no DistributedSampler for single GPU)
-    train_dataloader = DataLoader(
+    dataloader_generator = torch.Generator()
+    dataloader_generator.manual_seed(config.seed)
+
+    train_dataloader = StatefulDataLoader(
         train_dataset,
         batch_size=config.per_device_train_batch_size,
         shuffle=True,
@@ -215,6 +226,9 @@ def main(config: TrainingConfig | None = None):
         pin_memory=True,
         prefetch_factor=os.cpu_count() or 8,
         drop_last=True,
+        worker_init_fn=seed_worker,
+        generator=dataloader_generator,
+        persistent_workers=False,
     )
     
     # Calculate total training steps
@@ -465,9 +479,7 @@ if __name__ == "__main__":
     if args.config is not None:
         with open(args.config, "r", encoding="utf-8") as f:
             cfg_dict = yaml.safe_load(f) or {}
-        # Build TrainingConfig from YAML dict (keys must match TrainingConfig fields)
         config = TrainingConfig(**cfg_dict)
         main(config)
     else:
         main()
-

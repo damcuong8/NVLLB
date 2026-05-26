@@ -1,6 +1,5 @@
 """
 Chạy pipeline đầy đủ: crawl video mới từ gialaitv.vn rồi process (tách audio + subtitle images).
-Tương đương với flow cũ trong crawl_and_process_bahnar.py, nhưng mọi config được tập trung ở đây.
 
 Trạng thái crawl (existing/new videos, tiến độ process) nằm trong State_crawl_videos.
 
@@ -15,7 +14,6 @@ from pathlib import Path
 
 import crawl_bahnar as crawl
 import process_bahnar as process
-
 
 # Thư mục chứa existing_videos.json, new_videos.json, processing_progress.json
 STATE_CRAWL_VIDEOS_DIR = Path(

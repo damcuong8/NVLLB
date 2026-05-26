@@ -497,7 +497,20 @@ def _run_evaluation(evaluator, args):
     )
 
 
+def _flatten_metrics(metrics: dict) -> dict:
+    """Flatten grouped metrics for CLI logging/saving."""
+    flat_metrics = {}
+    for metric_name, metric_value in metrics.items():
+        if isinstance(metric_value, dict):
+            for sub_metric_name, sub_metric_value in metric_value.items():
+                flat_metrics[f"{metric_name}/{sub_metric_name}"] = float(sub_metric_value)
+        else:
+            flat_metrics[metric_name] = float(metric_value)
+    return flat_metrics
+
+
 def _log_metrics(bleu_scores: dict, max_samples):
+    bleu_scores = _flatten_metrics(bleu_scores)
     logger.info("%s", "\n" + "=" * 70)
     logger.info("EVALUATION RESULTS (Average across all samples)")
     logger.info("%s", "=" * 70)
@@ -509,6 +522,7 @@ def _log_metrics(bleu_scores: dict, max_samples):
 
 
 def _save_results(bleu_scores: dict, args):
+    bleu_scores = _flatten_metrics(bleu_scores)
     output_dir = Path("output/evaluation_results")
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -519,7 +533,10 @@ def _save_results(bleu_scores: dict, args):
             checkpoint_name = os.path.basename(os.path.dirname(args.checkpoint.rstrip("/")))
 
     if isinstance(args.test_csv, list):
-        test_dataset_name = f"combined_{len(args.test_csv)}files"
+        if args.test_csv and all(isinstance(item, list) for item in args.test_csv):
+            test_dataset_name = f"grouped_{len(args.test_csv)}groups"
+        else:
+            test_dataset_name = f"combined_{len(args.test_csv)}files"
     else:
         test_dataset_name = os.path.splitext(os.path.basename(args.test_csv))[0]
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")

@@ -8,7 +8,6 @@ cache_dir: "/home/uet/cuongdam/S2T/gemma4/hf_models/gemma-4-E2B-it"
 
 csv_path:
   - "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/train_split.csv"
-  - "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/train_split.csv"
 audio_col: "Audio_path"
 vie_col: "Tiếng Việt"
 eng_col: "Tiếng Anh"
@@ -41,7 +40,7 @@ run_name: "gemma4-s2t"
 gradient_checkpointing: false
 debug_steps: 3
 
-eval_csv_path: "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/split_results/val_split.csv"
+eval_csv_path: "/home/uet/cuongdam/S2T/Bahnar_data/final_dataset/val_split.csv"
 eval_steps: 500
 per_device_eval_batch_size: 8
 

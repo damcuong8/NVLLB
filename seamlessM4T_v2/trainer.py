@@ -18,7 +18,6 @@ from checkpoint_utils import save_checkpoint
 from evaluation import Evaluator
 from utils import compute_token_kd_loss, compute_encoder_kd_loss
 from train_utils import (
-    log_batch_masks,
     log_sample_predictions,
     log_training_metrics,
     build_periodic_train_metrics,
@@ -142,11 +141,6 @@ class CurriculumTrainer:
         batch = {k: v.cuda() if torch.is_tensor(v) else v for k, v in batch.items()}
         return batch
 
-
-    def _log_batch_masks(self, batch, stage: str, step_in_stage: int):
-        """Log attention masks and token IDs for debugging"""
-        log_batch_masks(batch=batch, stage=stage, step_in_stage=step_in_stage, rank=self.rank, config=self.config)
-
     def _log_sample_predictions(self, batch, audio_logits, step_in_stage: int):
         """Log reference vs predicted tokens and top vocab stats for one sample"""
         log_sample_predictions(batch=batch, audio_logits=audio_logits, step_in_stage=step_in_stage, processor=self.processor)
@@ -209,16 +203,16 @@ class CurriculumTrainer:
     ):
         """Token-level DKD (+ optional DTKD); hyperparameters from ``TrainingConfig``."""
         if not self.config.use_token_kd:
-            return torch.tensor(0.0, device=device), 1
+            return torch.tensor(0.0, device=device), 1, {}
         if teacher_outputs is None:
-            return torch.tensor(0.0, device=device), 1
+            return torch.tensor(0.0, device=device), 1, {}
         
         text_pivot_logits = teacher_outputs.logits
         # Mask first token when computing KD loss cuz it's is language token tag
         labels_for_kd = labels.clone()
         labels_for_kd[:, 0] = -100
         
-        token_kd_loss, n_valid_tokens = compute_token_kd_loss(
+        token_kd_loss, n_valid_tokens, kd_stats = compute_token_kd_loss(
             text_pivot_logits,
             student_logits,
             labels_for_kd,
@@ -231,8 +225,9 @@ class CurriculumTrainer:
             beta_max=self.config.dkd_beta_max,
             dtkd_weight=self.config.dtkd_weight,
             reduction="mean",
+            return_kd_stats=self.config.return_kd_stats,
         )
-        return token_kd_loss, n_valid_tokens
+        return token_kd_loss, n_valid_tokens, kd_stats
     
     def _compute_encoder_kd_loss(self, teacher_outputs, student_outputs, step_in_stage, device):
         """Compute encoder-level knowledge distillation loss"""
@@ -324,7 +319,7 @@ class CurriculumTrainer:
         ce_loss, audio_logits = student_outputs.loss, student_outputs.logits
         
         device = ce_loss.device
-        token_kd_loss, _ = self._compute_token_kd_loss(
+        token_kd_loss, _, kd_stats = self._compute_token_kd_loss(
             teacher_outputs,
             audio_logits,
             labels,
@@ -376,6 +371,7 @@ class CurriculumTrainer:
             "token_kd_alpha": token_kd_alpha,
             "encoder_kd_alpha": encoder_kd_alpha,
             "n_valid_tokens": n_valid_tokens,
+            "dynamic_kd_stats": kd_stats,
         }
     
     
@@ -624,13 +620,31 @@ class CurriculumTrainer:
             # inside a gradient-accumulation cycle, causing evaluation to run multiple times
             # for the same `global_step`.
             if is_last_in_ga_cycle and self._should_run_evaluation() and self.rank == 0:
-                run_periodic_evaluation_with_logging(
+                eval_metrics = run_periodic_evaluation_with_logging(
                     run_evaluation_fn=self.run_evaluation,
                     config=self.config,
                     stage=stage,
                     global_step=self.global_step,
                     rank=self.rank,
                 )
+                if getattr(self.config, "save_best_checkpoints", False) and eval_metrics:
+                    current_epoch = 0
+                    if self.num_update_steps_per_epoch > 0:
+                        current_epoch = self.global_step // self.num_update_steps_per_epoch
+                    save_checkpoint(
+                        self.model,
+                        self.optimizer,
+                        self.scheduler,
+                        epoch=current_epoch,
+                        step=step_in_stage,
+                        config=self.config,
+                        rank=self.rank,
+                        scaler=self.scaler.state_dict() if self.scaler is not None else None,
+                        stage=stage,
+                        global_step=self.global_step,
+                        dataloader=self.train_dataloader,
+                        eval_metrics=eval_metrics,
+                    )
         
         if self.rank == 0:
             pbar.close()
@@ -638,4 +652,3 @@ class CurriculumTrainer:
         logger.info(f"✓ Completed Stage {stage} ({num_steps} steps)")
         
         return self.global_step
-

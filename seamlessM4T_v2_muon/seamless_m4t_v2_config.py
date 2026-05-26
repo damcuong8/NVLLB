@@ -273,7 +273,7 @@ class SeamlessM4Tv2Config(PretrainedConfig):
         feature_projection_input_dim=160,
         adaptor_kernel_size=8,
         adaptor_stride=8,
-        adaptor_dropout=0.1,
+        adaptor_dropout=0.0,
         num_adapter_layers=1,
         position_embeddings_type="relative_key",
         conv_depthwise_kernel_size=31,
