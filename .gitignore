@@ -73,6 +73,7 @@ src/seamlessM4T_v2_muon/output/
 src/seamlessM4T_v2_muon/checkpoints/
 src/seamlessM4T_v2/output2/
 src/seamlessM4T_v2_muon/output2/
+src/seamlessM4T_v2/wait_1gpu.sh
 gemma4/hf_models/
 gemma4/output/
 gemma4/unsloth_compiled_cache/
@@ -84,8 +85,7 @@ seamlessM4T_v2/
 # ── Evaluation & prediction outputs ───────────────────────────
 output/evaluation_results/
 output/predictions/
-src/seamlessM4T_v2_muon_2/output/
-src/seamlessM4T_v2_muon_2/checkpoints/
+
 
 # ── Data augmentation assets ───────────────────────────────────
 data_aug/musan/

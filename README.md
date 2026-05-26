@@ -1,77 +1,75 @@
-# S2T — Speech-to-text & related experiments
+# Bahnar Speech-to-Text (S2T) Translation Project
 
-Monorepo for **low-resource speech-to-text** and auxiliary tooling, centered on **Meta SeamlessM4T v2** fine-tuning and **Gemma**-based experiments. Datasets and alignment assets for **Bahnar ↔ Vietnamese / English** live under `Bahnar_data/`.
+This repository contains the complete pipeline for processing, training, and evaluating a Speech-to-Text (S2T) and Text-to-Text (T2TT) Translation system for the **Bahnar - Vietnamese - English** languages. The project involves automatically mining/aligning datasets from raw videos, processing audio segments, and fine-tuning state-of-the-art multilingual models (like SeamlessM4T v2) with custom optimizer implementations.
 
-## Layout
+## 🔗 Hugging Face Resources
 
-| Path | Role |
-|------|------|
-| [`seamlessM4T_v2/`](seamlessM4T_v2/) | Main training stack: curriculum stages, KD (DKD/DTKD), checkpoints, FSDP helpers. Entry points: `train_single.py`, `train_dist.py`. |
-| [`seamlessM4T_v2_muon/`](seamlessM4T_v2_muon/) | Variant tree (e.g. Muon optimizer experiments); same overall ideas, separate defaults and scripts. |
-| [`gemma4/`](gemma4/) | Gemma 4 multimodal / encoder-focused training (`config.yaml`, `train_full_encoder.py`, `train_lora.py`). |
-| [`Bahnar_data/`](Bahnar_data/) | Data manifests, splits, alignment pipelines. See [`Bahnar_data/README.md`](Bahnar_data/README.md). |
-| [`w2v_llama_custom/`](w2v_llama_custom/) | Wav2Vec + LLaMA-style custom experiments (separate README inside). |
-| [`w2v_llama/`](w2v_llama/) | Related wav2vec + LLM assets. |
-| [`data_aug/`](data_aug/) | Data augmentation utilities. |
+We have open-sourced our processed datasets and finetuned models on Hugging Face:
+- **Dataset**: [cuong06/Bahnar_Vietnamese](https://huggingface.co/datasets/cuong06/Bahnar_Vietnamese)
+- **Model**: [cuong06/seamlessm4t-v2-Bahnar-Vietnamese](https://huggingface.co/cuong06/seamlessm4t-v2-Bahnar-Vietnamese)
 
-Large artifacts (HF snapshots, checkpoints, wandb) are usually **gitignored**; keep them outside the repo or under ignored paths such as `hf_models/`, `output/`, `gemma4/hf_models/`.
+## 📂 Repository Structure
 
-## Requirements
+The project is divided into two primary sub-systems: **Data Processing (`Bahnar_data`)** and **Model Training/Inference (`src`)**.
 
-- **Python** 3.10+ (project often uses 3.12 with CUDA).
-- **PyTorch** with GPU support, **Transformers**, **Accelerate**, audio stack (`librosa`, `soundfile`, …).
-- Optional: **`WANDB_API_KEY`**, **`HF_TOKEN`** for logging and gated downloads.
+### 1. `Bahnar_data/` - Dataset Mining & Preparation
+This directory manages the end-to-end data pipeline, from raw video ingestion to creating fully aligned and translated CSV datasets ready for training.
+> **Note**: For detailed information about data processing, please refer to the dedicated [Bahnar_data README](Bahnar_data/README.md).
 
-A frozen pip snapshot for the main Seamless stack lives at [`seamlessM4T_v2/requirements.txt`](seamlessM4T_v2/requirements.txt). Install from that directory if you want a close match to the reference environment:
+*   **`Raw_videos_data/`**: Scripts and pipelines for fetching and managing raw video files (e.g., from YouTube, Gia Lai TV).
+*   **`VideoSubFinder/` & `OCR_results/`**: Tools and outputs for extracting hardcoded subtitles from videos using Optical Character Recognition (OCR).
+*   **`VAD_ASR_results/`**: Voice Activity Detection (VAD) and Automatic Speech Recognition (ASR) outputs.
+*   **Alignment & Translation Scripts**: 
+    *   `gemini_align_call.py`, `run_vi_en_full_pipeline.py`: Scripts leveraging LLMs (Gemini/Vertex AI) to intelligently align OCR text with audio segments and translate between Bahnar, Vietnamese, and English.
+    *   `json_to_audio_csv.py`, `merge_translations.py`: Tools to compile the processed chunks into final dataset manifests.
+*   **`final_dataset/`**: The ultimate destination for the processed, cleaned, and split datasets (train/val/test) used by the model trainers.
 
-```bash
-cd seamlessM4T_v2
-pip install -r requirements.txt
-```
+### 2. `src/` - Model Architecture & Training
+This directory contains the deep learning source code for fine-tuning the models.
 
-## SeamlessM4T v2 — quick start
+*   **`seamlessM4T_v2/`**: The core implementation for fine-tuning the **SeamlessM4T v2** architecture.
+    *   **Training Scripts**: `train_single.py`, `train_dist.py`, `train.py` for single-GPU or distributed Multi-GPU Finetuning.
+    *   **Trainer & Optimization**: Custom `CurriculumTrainer` (`trainer.py`), specialized optimization combining Muon and AdamW (`optimizer_utils.py`), and curriculum learning stages (`curriculum_stages.py`).
+    *   **Architecture Modifications**: `seamlessm4t_v2.py`, `seamless_m4t_v2_config.py` for custom attention and architectural tweaks.
+    *   **Evaluation**: `evaluation.py`, `run_evaluation.py` for calculating BLEU, chrF++, and other metrics on test sets.
+    *   **Deployment**: `demo_app.py` for inference UI and `upload_hf.py` to push finetuned checkpoints to the Hugging Face Hub.
 
-1. Point **`TrainingConfig`** (in [`seamlessM4T_v2/configs.py`](seamlessM4T_v2/configs.py)) at your local HF snapshot or set `hf_repo_id` / `model_name_or_path` as needed.
-2. Set CSV paths, columns, and curriculum / KD flags in the same dataclass or override them via YAML.
-3. Place secrets in a **local** env file (e.g. `seamlessM4T_v2/key.env` — do not commit); scripts load it where applicable.
+---
 
-**Single GPU:**
+## ⚙️ Environment Setup & Configuration
 
-```bash
-cd seamlessM4T_v2
-python train_single.py
-# or
-python train_single.py --config /path/to/training.yaml
-```
+1. **Install Dependencies**: Ensure you have Python installed, then install all required packages via the provided requirements file:
+   ```bash
+   pip install -r requirements.txt
+   ```
+   *(Note: The `requirements.txt` is a comprehensive list that includes dependencies for both the data processing pipelines in `Bahnar_data/` and the model training/inference scripts in `src/`, ensuring compatibility with Torch 2.1.0, CUDA 12, Flash Attention, and Gradio).*
 
-**Distributed** (multi-GPU): use `train_dist.py` with your launcher (`torchrun`, etc.) following the script’s expectations.
+## 🚀 Quick Start (Training SeamlessM4T)
 
-Key modules:
+1. Ensure your dataset manifests are correctly generated via the `Bahnar_data/` pipeline.
+2. Navigate to the model directory:
+   ```bash
+   cd src/seamlessM4T_v2
+   ```
+3. Configure your training hyperparameters in `configs.py`.
+4. Launch the training script:
+   ```bash
+   python train_single.py 
+   # or for multi-GPU:
+   torchrun --nproc_per_node=2 train_dist.py
+   ```
+   > **Note**: Multi-GPU training is currently optimized for up to 2 GPUs. Scaling beyond 2 GPUs has not been fully optimized yet.
 
-- **`configs.py`** — `TrainingConfig` (hyperparameters, FSDP, KD, attention-residual gate init `attn_res_mix_gate_logit_init`, …).
-- **`model_utils.py`** — load student / teacher from HF; merges training overrides into `SeamlessM4Tv2Config`.
-- **`trainer.py`** — `CurriculumTrainer` loop.
-- **`seamlessm4t_v2_attnres.py`** — model with optional attention-residual blocks (sigmoid mix gate on cached vs partial stream).
+## 🎙️ Running the Web Demo
 
-## Gemma 4 branch
+You can easily test the trained Speech-to-Text model via a Gradio web interface.
 
-```bash
-cd gemma4
-# Edit config.yaml (paths, batch size, max_steps, cache_dir, …)
-python train_full_encoder.py
-# or LoRA path:
-python train_lora.py
-```
-
-## Data
-
-Pipeline and folder semantics for Bahnar corpora are documented in **`Bahnar_data/README.md`**. Training CSVs are expected to reference audio paths and text columns configured in `TrainingConfig` / `gemma4/config.yaml`.
-
-## Contributing / git hygiene
-
-- Prefer **small, focused commits** (model vs data vs Gemma vs ignore rules).
-- Avoid committing **`key.env`**, API keys, or full model checkpoints.
-
-## License
-
-Model weights follow their respective licenses (e.g. SeamlessM4T, Gemma). Code in this repository is research / internal unless stated otherwise in individual subfolders.
+1. Navigate to the model directory:
+   ```bash
+   cd src/seamlessM4T_v2
+   ```
+2. Run the demo application:
+   ```bash
+   python demo_app.py
+   ```
+3. Open the provided `localhost` URL in your web browser. You can record audio via your microphone or upload Bahnar audio files to receive Vietnamese text translations.

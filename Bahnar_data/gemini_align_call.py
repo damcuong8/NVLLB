@@ -2,10 +2,6 @@
 """
 Vertex AI batch: gom file .txt trong nhiều folder → JSONL trên GCS, submit batch job.
 
-Chạy trong conda env s2t (khuyến nghị):
-  conda activate s2t
-  python gemini_align_call.py --help
-
 Cần: pip install google-genai google-cloud-storage (đã cài trong env s2t).
 Khuyến nghị: pip install json-repair — khi model trả JSON hợp lệ gần đúng (vd. dấu \" thừa
 trong chuỗi tiếng Việt), bước parse batch sẽ tự sửa thay vì ghi _unparsed_model_text.

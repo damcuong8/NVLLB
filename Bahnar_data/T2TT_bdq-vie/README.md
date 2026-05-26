@@ -4,7 +4,7 @@ Pipeline training và inference cho model dịch **Bahnar → Tiếng Việt** (
 
 ## Kiến trúc model
 
-- **Base model**: `unsloth/Qwen3-4B`
+- **Base model**: `unsloth/Qwen3.5-4B`
 - **Fine-tuning**: LoRA (r=64, alpha=128, dropout=0.05)
 - **Target modules**: q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj
 - **Max sequence length**: 32768
@@ -108,7 +108,7 @@ CSV với columns:
 | Config | KD | Batch strategy | Ghi chú |
 |--------|-----|---------------|---------|
 | `config.json` | Off | Standard | Training chuẩn |
-| `config_kd.json` | On (alpha=1.0, temp=1.0) | Dynamic bucket | Teacher: Qwen3-4B |
+| `config_kd.json` | On (alpha=1.0, temp=1.0) | Dynamic bucket | Teacher: Qwen3.5-4B |
 | `config_embed.json` | — | — | `train_full_embed_tokens: true` |
 
 ## Vai trò trong pipeline
@@ -119,8 +119,3 @@ CSV với columns:
 4. Kết quả inference được dùng cho alignment vòng 2 (`Master/` → `Prompts_2/`)
 5. Lặp lại: alignment tốt hơn → training data tốt hơn → model tốt hơn
 
-## Lưu ý
-
-- Checkpoint `bahnar_viet_t2t/checkpoint-6430/` và `wandb/` chiếm ~2.1GB. **Không nên đưa vào Git.**
-- `unsloth_compiled_cache/` là cache, có thể xóa và tái tạo.
-- `.env` chứa `WANDB_API_KEY` — **không commit**.

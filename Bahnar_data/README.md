@@ -4,12 +4,14 @@ Pipeline gán nhãn bán tự động cho dữ liệu tiếng Bahnar (Speech-to-
 
 Chi tiết theo từng thư mục: [Raw_videos_data/README.md](Raw_videos_data/README.md), [VAD_ASR_results/README.md](VAD_ASR_results/README.md), [OCR_results/README.md](OCR_results/README.md).
 
+📊 **Sơ đồ pipeline chi tiết (có mermaid diagram)**: [PIPELINE.md](PIPELINE.md)
+
 ## Tổng quan workflow
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│  PHASE 1: Thu thập & trích xuất (Raw_videos_data/)                            │
-│  • gialaitv: run_all.py (orchestrator) → crawl_bahnar.py, process_bahnar.py │
+│  PHASE 1: Thu thập & trích xuất (Raw_videos_data/)                          │
+│  • gialaitv: pipeline_gialaitv.py (orchestrator) → crawl_bahnar.py, process_bahnar.py │
 │  • YouTube: crawl_playlist_yt.py, download_and_process_playlist.py          │
 │  → bahnar_processed_<tag>/  (audio .flac + subtitle_images/ TXT/RGB)        │
 └───────────────────────────────┬───────────────────────────────┬───────────────┘
@@ -88,19 +90,19 @@ Bahnar_data/
 ├── Prompts_*/                 # Prompt alignment (tên folder theo batch/script)
 ├── Prompts_Master/            # Prompt vòng 2 (generate_prompts_final_align)
 ├── Align_result_json/         # Kết quả căn chỉnh (Translate_results/, Master_results/, …)
-├── batch_results_*/           # Các round thử alignment / batch (lịch sử)
 ├── final_dataset/             # Audio cắt + manifest CSV (train_<tag>.csv)
 ├── viet_to_en_prompts/        # Prompt dịch Việt → Anh
 ├── viet_to_en_jsons/          # JSON kết quả / stub dịch Anh
-├── VideoSubFinder_src/        # Build VideoSubFinder (Linux)
+├── vi_en_error_prompts/       # Prompt lỗi dịch Việt → Anh (retry)
+├── VideoSubFinder_src/        # Source code build VideoSubFinder (Linux)
 │
-├── run_all.py                 # (trong Raw_videos_data; orchestrator gialaitv)
 ├── generate_prompts_batch.py  # Prompt alignment (CLI/date_tag)
 ├── generate_prompts_first_align.py   # Biến thể cấu hình cứng cho vòng 1
 ├── generate_prompts_final_align.py   # Vòng 2 / Master
 ├── gemini_align_call.py       # Vertex AI batch Gemini → JSON align
 ├── phase4_phase5_pipeline.py  # Train T2TT + inference Master + prompt Master
 ├── run_backfill_to_prompts.py # Phase 6: backfill CSV + cắt audio + prompt Việt→Anh
+├── run_vi_en_full_pipeline.py # Pipeline đầy đủ dịch Việt → Anh (batch Gemini)
 ├── json_to_audio_csv.py       # Cắt segment + manifest (config trong file)
 ├── merge_translations.py      # Gộp bản dịch Anh từ JSON vào CSV manifest
 ├── translation_qa.py          # QA dịch trên CSV
