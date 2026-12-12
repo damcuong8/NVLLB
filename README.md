@@ -42,7 +42,7 @@ We welcome contributions in **any ethnic minority language or dialect of Vietnam
 
 ### How to contribute
 
-- Email **[vinhnv@vnu.edu.vn](mailto:vinhnv@vnu.edu.vn)** (NLP-LLM Lab, UET) with the subject `[NVLLB] Dataset contribution - <language>`.
+- Email **[degeacuong6@gmail.com](mailto:degeacuong6@gmail.com)** with the subject `[NVLLB] Dataset contribution - <language>`.
 - Or open an [issue](https://github.com/damcuong8/NVLLB/issues) on this repository. Please share a download link (e.g., Google Drive) rather than attaching large or private files.
 
 ### 🇻🇳 Kêu gọi đóng góp dữ liệu (Tiếng Việt)
@@ -65,7 +65,7 @@ Dữ liệu đóng góp sẽ giúp chúng tôi **mở rộng quy trình gán nh�
 - Vì các bộ dữ liệu đã gán nhãn sẽ được công bố công khai, vui lòng cho chúng tôi biết nếu dữ liệu của bạn có giấy phép, điều kiện hoặc phần nào không được phép công bố.
 - Người đóng góp sẽ được ghi nhận, trừ khi bạn muốn ẩn danh.
 
-**Cách đóng góp:** gửi email tới **[vinhnv@vnu.edu.vn](mailto:vinhnv@vnu.edu.vn)** (NLP-LLM Lab, UET) với tiêu đề `[NVLLB] Dataset contribution - <ngôn ngữ>`, hoặc mở [issue](https://github.com/damcuong8/NVLLB/issues) trên repo này và gửi kèm đường dẫn tải dữ liệu (ví dụ Google Drive).
+**Cách đóng góp:** gửi email tới **[degeacuong6@gmail.com](mailto:degeacuong6@gmail.com)** với tiêu đề `[NVLLB] Dataset contribution - <ngôn ngữ>`, hoặc mở [issue](https://github.com/damcuong8/NVLLB/issues) trên repo này và gửi kèm đường dẫn tải dữ liệu (ví dụ Google Drive).
 
 ## 📂 Repository Structure
 
