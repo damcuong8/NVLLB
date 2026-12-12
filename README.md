@@ -4,7 +4,7 @@
 
 Developed at the **NLP-LLM Lab, Faculty of Information Technology, VNU University of Engineering and Technology (UET)**, led by **Dr. Nguyễn Văn Vinh**. See [Acknowledgements](#-acknowledgements).
 
-> 📣 **We are collecting data!** If you have bilingual text or audio in any ethnic minority language of Vietnam — any amount, large or small — we would love to hear from you. See the [Call for Datasets](#-call-for-datasets).
+> 📣 **We are collecting data!** If you have bilingual text or audio in any ethnic minority language of Vietnam — any amount, large or small — we would love to hear from you. Contributions help us scale annotation to more languages, and the resulting datasets will be released publicly. See the [Call for Datasets](#-call-for-datasets).
 
 ## 🌱 First Language Pair: Bahnar - Vietnamese - English
 
@@ -20,7 +20,9 @@ We have open-sourced our processed datasets and finetuned models on Hugging Face
 
 *Kêu gọi đóng góp dữ liệu — bản tiếng Việt ở phía dưới / Vietnamese version below.*
 
-Most ethnic minority languages of Vietnam have little or no digitized data, and NVLLB can only be as good as the data behind it. We welcome contributions in **any ethnic minority language or dialect of Vietnam**, in **any quantity**: a few hundred sentences and hundreds of hours of audio are equally valuable to us.
+Most ethnic minority languages of Vietnam have little or no digitized data. The data you contribute will help us **scale our annotation (labeling) pipeline from Bahnar to other languages**, and **we commit to publicly releasing the resulting datasets** (e.g., on Hugging Face) whenever they become available, so the whole community can benefit.
+
+We welcome contributions in **any ethnic minority language or dialect of Vietnam**, in **any quantity**: a few hundred sentences and hundreds of hours of audio are equally valuable to us.
 
 ### What we are looking for
 
@@ -35,7 +37,7 @@ Most ethnic minority languages of Vietnam have little or no digitized data, and 
 - **Tell us the language, dialect and region** the data comes from.
 - **Format is flexible.** Text: TXT, CSV/TSV, JSON, XLSX, DOCX, or scanned PDF/images. Audio: WAV, MP3, FLAC, M4A, etc. Raw or partially labeled data is fine.
 - **Share only what you have the right to share.** For recordings, speakers should know how the audio will be used and have agreed to it. Please do not send private or sensitive personal information.
-- **Tell us the terms** (license or conditions) under which you are sharing the data.
+- **Tell us about any restrictions.** Because the resulting labeled datasets will be released publicly, please let us know if your data has a license, conditions, or parts that must not be published.
 - Contributors will be acknowledged, unless they prefer to stay anonymous.
 
 ### How to contribute
@@ -46,6 +48,8 @@ Most ethnic minority languages of Vietnam have little or no digitized data, and 
 ### 🇻🇳 Kêu gọi đóng góp dữ liệu (Tiếng Việt)
 
 Phần lớn các ngôn ngữ dân tộc thiểu số của Việt Nam hiện có rất ít hoặc chưa có dữ liệu số hóa. Dự án **NVLLB — No Vietnamese Language Left Behind** (không để ngôn ngữ nào của Việt Nam bị bỏ lại phía sau) kêu gọi cộng đồng đóng góp dữ liệu của **bất kỳ ngôn ngữ hoặc phương ngữ dân tộc nào tại Việt Nam, với bất kỳ số lượng nào**. Vài trăm câu hay vài trăm giờ âm thanh đều có giá trị với chúng tôi.
+
+Dữ liệu đóng góp sẽ giúp chúng tôi **mở rộng quy trình gán nhãn (annotation) từ tiếng Bahnar sang các ngôn ngữ khác**, và **chúng tôi cam kết công bố công khai các bộ dữ liệu thu được** (ví dụ trên Hugging Face) ngay khi có, để cả cộng đồng cùng sử dụng.
 
 **Chúng tôi cần:**
 
@@ -58,7 +62,7 @@ Phần lớn các ngôn ngữ dân tộc thiểu số của Việt Nam hiện c�
 - Vui lòng cho biết **ngôn ngữ, phương ngữ và vùng** của dữ liệu.
 - Định dạng linh hoạt: văn bản (TXT, CSV/TSV, JSON, XLSX, DOCX, PDF/ảnh scan), âm thanh (WAV, MP3, FLAC, M4A, ...). Dữ liệu thô hoặc gán nhãn chưa đầy đủ vẫn được chấp nhận.
 - Chỉ chia sẻ dữ liệu mà bạn có quyền chia sẻ. Với bản ghi âm, người nói cần biết mục đích sử dụng và đồng ý. Vui lòng không gửi thông tin cá nhân nhạy cảm.
-- Cho chúng tôi biết điều kiện (giấy phép) bạn muốn áp dụng cho dữ liệu.
+- Vì các bộ dữ liệu đã gán nhãn sẽ được công bố công khai, vui lòng cho chúng tôi biết nếu dữ liệu của bạn có giấy phép, điều kiện hoặc phần nào không được phép công bố.
 - Người đóng góp sẽ được ghi nhận, trừ khi bạn muốn ẩn danh.
 
 **Cách đóng góp:** gửi email tới **[vinhnv@vnu.edu.vn](mailto:vinhnv@vnu.edu.vn)** (NLP-LLM Lab, UET) với tiêu đề `[NVLLB] Dataset contribution - <ngôn ngữ>`, hoặc mở [issue](https://github.com/damcuong8/NVLLB/issues) trên repo này và gửi kèm đường dẫn tải dữ liệu (ví dụ Google Drive).
