@@ -95,46 +95,6 @@ This directory contains the deep learning source code for fine-tuning the models
 
 ---
 
-## ⚙️ Environment Setup & Configuration
-
-1. **Install Dependencies**: Ensure you have Python installed, then install all required packages via the provided requirements file:
-   ```bash
-   pip install -r requirements.txt
-   ```
-   *(Note: The `requirements.txt` is a comprehensive list that includes dependencies for both the data processing pipelines in `Bahnar_data/` and the model training/inference scripts in `src/`, ensuring compatibility with Torch 2.1.0, CUDA 12, Flash Attention, and Gradio).*
-
-## 🚀 Quick Start (Training SeamlessM4T)
-
-1. Ensure your dataset manifests are correctly generated via the `Bahnar_data/` pipeline.
-2. Navigate to the model directory:
-   ```bash
-   cd src/seamlessM4T_v2
-   ```
-3. Configure your training hyperparameters in `configs.py`.
-4. Launch the training script:
-   ```bash
-   python train_single.py 
-   # or for multi-GPU:
-   torchrun --nproc_per_node=2 train_dist.py
-   ```
-   > **Note**: Multi-GPU training is currently optimized for up to 2 GPUs. Scaling beyond 2 GPUs has not been fully optimized yet.
-
-## 🎙️ Running the Web Demo
-
-You can easily test the trained Speech-to-Text model via a Gradio web interface.
-
-1. Navigate to the model directory:
-   ```bash
-   cd src/seamlessM4T_v2
-   ```
-2. Run the demo application:
-   ```bash
-   python demo_app.py
-   ```
-3. Open the provided `localhost` URL in your web browser. You can record audio via your microphone or upload Bahnar audio files to receive Vietnamese text translations.
-
----
-
 ## 🙏 Acknowledgements
 
 NVLLB is developed at the **NLP-LLM Lab**, Faculty of Information Technology, VNU University of Engineering and Technology (UET), Vietnam National University, Hanoi.
