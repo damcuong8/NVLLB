@@ -46,4 +46,4 @@ Results on the test set:
 ## Citation
 
 If you use this model or the dataset, please cite the following repository:
-[https://github.com/damcuong8/Bahnar-Vietnamese-S2TT](https://github.com/damcuong8/Bahnar-Vietnamese-S2TT)
+[https://github.com/damcuong8/NVLLB](https://github.com/damcuong8/NVLLB)
